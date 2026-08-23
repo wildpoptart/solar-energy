@@ -1,0 +1,28 @@
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+nul
+NUL
+
+# Editors
+.idea/
+*.swp
+*.swo
+*~
+
+# Env and secrets
+.env
+.env.*
+!.env.example
+
+# Python (local http.server)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Logs and scratch
+*.log
+*.tmp
+*.bak
