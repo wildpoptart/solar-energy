@@ -2,6 +2,8 @@
 
 A browser WebGPU simulation of the solar system: orbits, sunlight interception, Lagrange-point collectors, and laser transfer to the lunar far side.
 
+![Solar System Energy](webview.png)
+
 The view is compressed by default so the whole system fits on screen. **Real size** (HUD) switches to true radii and true AU spacing. Watts, AU, and Lagrange distances always use real radii and masses.
 
 ## Requirements
