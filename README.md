@@ -37,6 +37,7 @@ No build step and no npm install. `index.html` loads `main.js` as an ES module.
 | Hide asteroid rays | Drop belt sample rays |
 | Show array rays | Rays aimed at enabled collectors |
 | Stars | Background star field |
+| Sun ahead | While following a body or array, keep it centered with the Sun in front of it. Off keeps the current world-fixed orbit. |
 | Real size | True radii and true AU spacing (Earth = 1 AU). L1/L2 sit outside the globe. Off keeps the compressed layout. |
 | Scenario (Arrays panel) | Apply a prebuilt collector setup; **Custom** keeps your edits |
 
@@ -84,13 +85,18 @@ Conversion: DC→laser 55%, each mirror 98%, receiver 50%.
 
 ```
 index.html          UI, HUD, panels
-main.js             WebGPU scene, energy sample, belts, arrays, beams
+main.js             WebGPU session, energy sample, HUD
+src/math.js         mat4, RNG, rays, boom frames
+src/format.js       Scientific notation, yards, TWh, USD
+src/geometry.js     Mesh builders
+src/scene.js        Bodies, belts, vis scale constants
+src/scenarios.js    Array scenarios and size sliders
+src/arrays.js       Enabled collectors, beams, moon pad hardware
+src/zones.js        Lagrange zone discs and tadpoles
+src/shaders.js      WGSL programs
+src/ui-panels.js    Panel collapse and tabs
 src/lagrange.js     CR3BP L-points, array economics, opaque LOS / beam path
 src/ephemeris.js    JPL Keplerian elements (J2000)
-src/format.js       Scientific notation helpers
-src/geometry.js     Mesh builders (unused by the live entry)
-src/math.js         Math helpers (unused by the live entry)
-src/scene.js        Older constants (unused by the live entry)
 ```
 
-The live app is `index.html` + `main.js` + `src/lagrange.js`, `src/ephemeris.js`, and `src/format.js`.
+The live app is `index.html` + `main.js` + the `src/` modules.

@@ -26,6 +26,74 @@ export function createSphere(latBands, lonBands) {
   };
 }
 
+export function createUnitDisc(segments) {
+  const positions = [0, 0, 0, 0, 0, 1];
+  const indices = [];
+  for (let i = 0; i <= segments; i++) {
+    const a = (i / segments) * Math.PI * 2;
+    positions.push(Math.cos(a), Math.sin(a), 0, 0, 0, 1);
+  }
+  for (let i = 0; i < segments; i++) indices.push(0, i + 1, i + 2);
+  return {
+    vertices: new Float32Array(positions),
+    indices: new Uint16Array(indices),
+  };
+}
+
+export function createUnitBox() {
+  const faces = [
+    [[-0.5, -0.5, 0.5], [0.5, -0.5, 0.5], [0.5, 0.5, 0.5], [-0.5, 0.5, 0.5], [0, 0, 1]],
+    [[0.5, -0.5, -0.5], [-0.5, -0.5, -0.5], [-0.5, 0.5, -0.5], [0.5, 0.5, -0.5], [0, 0, -1]],
+    [[0.5, -0.5, 0.5], [0.5, -0.5, -0.5], [0.5, 0.5, -0.5], [0.5, 0.5, 0.5], [1, 0, 0]],
+    [[-0.5, -0.5, -0.5], [-0.5, -0.5, 0.5], [-0.5, 0.5, 0.5], [-0.5, 0.5, -0.5], [-1, 0, 0]],
+    [[-0.5, 0.5, 0.5], [0.5, 0.5, 0.5], [0.5, 0.5, -0.5], [-0.5, 0.5, -0.5], [0, 1, 0]],
+    [[-0.5, -0.5, -0.5], [0.5, -0.5, -0.5], [0.5, -0.5, 0.5], [-0.5, -0.5, 0.5], [0, -1, 0]],
+  ];
+  const positions = [];
+  const indices = [];
+  for (const f of faces) {
+    const base = positions.length / 6;
+    for (let i = 0; i < 4; i++) positions.push(...f[i], ...f[4]);
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  return {
+    vertices: new Float32Array(positions),
+    indices: new Uint16Array(indices),
+  };
+}
+
+export function createUnitQuad() {
+  return {
+    vertices: new Float32Array([
+      -0.5, -0.5, 0, 0, 0, 1,
+      0.5, -0.5, 0, 0, 0, 1,
+      0.5, 0.5, 0, 0, 0, 1,
+      -0.5, 0.5, 0, 0, 0, 1,
+    ]),
+    indices: new Uint16Array([0, 1, 2, 0, 2, 3]),
+  };
+}
+
+export function createUnitTadpole(segs) {
+  const positions = [];
+  const indices = [];
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const x = t * 2 - 1;
+    const w = Math.sin(t * Math.PI);
+    positions.push(x, -w, 0, 0, 0, 1);
+    positions.push(x, w, 0, 0, 0, 1);
+  }
+  for (let i = 0; i < segs; i++) {
+    const a = i * 2;
+    indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  return {
+    vertices: new Float32Array(positions),
+    indices: new Uint16Array(indices),
+  };
+}
+
 export function createRing(inner, outer, segments) {
   const positions = [];
   const indices = [];
@@ -64,7 +132,7 @@ export function createStars(count) {
     let y = Math.random() * 2 - 1;
     let z = Math.random() * 2 - 1;
     const len = Math.hypot(x, y, z) || 1;
-    const r = 220 + Math.random() * 50;
+    const r = 2800 + Math.random() * 400;
     data[i * 4] = (x / len) * r;
     data[i * 4 + 1] = (y / len) * r;
     data[i * 4 + 2] = (z / len) * r;

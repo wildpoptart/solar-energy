@@ -55,6 +55,125 @@ export function mat4LookAt(eye, target, up) {
   ]);
 }
 
+export function mat4TransformPoint(m, p) {
+  const x = p[0], y = p[1], z = p[2];
+  const w = m[3] * x + m[7] * y + m[11] * z + m[15];
+  if (!(Math.abs(w) > 1e-8)) return null;
+  return [
+    (m[0] * x + m[4] * y + m[8] * z + m[12]) / w,
+    (m[1] * x + m[5] * y + m[9] * z + m[13]) / w,
+    (m[2] * x + m[6] * y + m[10] * z + m[14]) / w,
+  ];
+}
+
+export function sampleArraySurface(a, u1, u2) {
+  let lx;
+  let ly;
+  if (a.tadpole) {
+    lx = u1 * 2 - 1;
+    const w = Math.sin(((lx + 1) / 2) * Math.PI);
+    ly = (u2 * 2 - 1) * w;
+  } else {
+    const r = Math.sqrt(u1);
+    const phi = u2 * Math.PI * 2;
+    lx = r * Math.cos(phi);
+    ly = r * Math.sin(phi);
+  }
+  return [
+    a.pos[0] + a.ax[0] * lx + a.ay[0] * ly,
+    a.pos[1] + a.ax[1] * lx + a.ay[1] * ly,
+    a.pos[2] + a.ax[2] * lx + a.ay[2] * ly,
+  ];
+}
+
+export function sunFacingAxes(pos) {
+  let zx = -pos[0], zy = -pos[1], zz = -pos[2];
+  let zlen = Math.hypot(zx, zy, zz) || 1;
+  zx /= zlen;
+  zy /= zlen;
+  zz /= zlen;
+  const up = Math.abs(zy) > 0.95 ? [1, 0, 0] : [0, 1, 0];
+  let xx = up[1] * zz - up[2] * zy;
+  let xy = up[2] * zx - up[0] * zz;
+  let xz = up[0] * zy - up[1] * zx;
+  let xlen = Math.hypot(xx, xy, xz) || 1;
+  xx /= xlen;
+  xy /= xlen;
+  xz /= xlen;
+  return {
+    x: [xx, xy, xz],
+    y: [zy * xz - zz * xy, zz * xx - zx * xz, zx * xy - zy * xx],
+    z: [zx, zy, zz],
+  };
+}
+
+export function mat4SunFacing(pos, sx, sy, origin = [0, 0, 0]) {
+  const a = sunFacingAxes(pos);
+  return new Float32Array([
+    a.x[0] * sx, a.x[1] * sx, a.x[2] * sx, 0,
+    a.y[0] * sy, a.y[1] * sy, a.y[2] * sy, 0,
+    a.z[0], a.z[1], a.z[2], 0,
+    pos[0] - origin[0], pos[1] - origin[1], pos[2] - origin[2], 1,
+  ]);
+}
+
+function axesFromNormal(n) {
+  const z = normalize(n);
+  const up = Math.abs(z[1]) > 0.95 ? [1, 0, 0] : [0, 1, 0];
+  const x = normalize(cross(up, z));
+  const y = cross(z, x);
+  return { x, y, z };
+}
+
+export function mat4Frame(pos, normal, sx, sy, sz = 1, origin = [0, 0, 0]) {
+  const a = axesFromNormal(normal);
+  return new Float32Array([
+    a.x[0] * sx, a.x[1] * sx, a.x[2] * sx, 0,
+    a.y[0] * sy, a.y[1] * sy, a.y[2] * sy, 0,
+    a.z[0] * sz, a.z[1] * sz, a.z[2] * sz, 0,
+    pos[0] - origin[0], pos[1] - origin[1], pos[2] - origin[2], 1,
+  ]);
+}
+
+export function bisectorNormal(prev, pos, next) {
+  return normalize([
+    (prev[0] - pos[0]) + (next[0] - pos[0]),
+    (prev[1] - pos[1]) + (next[1] - pos[1]),
+    (prev[2] - pos[2]) + (next[2] - pos[2]),
+  ]);
+}
+
+/** Which rim (± long axis) faces `target` in the array plane. `along` is in [-1, 1]. */
+export function boomPlaneSign(axes, rx, ry, center, target) {
+  const to = [target[0] - center[0], target[1] - center[1], target[2] - center[2]];
+  const u = to[0] * axes.x[0] + to[1] * axes.x[1] + to[2] * axes.x[2];
+  const v = to[0] * axes.y[0] + to[1] * axes.y[1] + to[2] * axes.y[2];
+  const along = rx >= ry ? u : v;
+  const plen = Math.hypot(u, v) || 1;
+  return { sign: along >= 0 ? 1 : -1, along: along / plen };
+}
+
+/** Fixed boom tip on the anti-sun face, past one rim (`sign` ±1 along the long in-plane axis). */
+export function boomTipFixed(center, axes, rx, ry, sign, reflR = 0) {
+  const back = [-axes.z[0], -axes.z[1], -axes.z[2]];
+  const u = rx >= ry ? sign : 0;
+  const v = rx >= ry ? 0 : sign;
+  const span = Math.max(rx, ry);
+  const clearance = reflR + span * 0.08;
+  const rim = 1 + clearance / Math.max(rx, 1e-12);
+  const backLen = span * 0.22 + reflR;
+  return [
+    center[0] + axes.x[0] * u * rx * rim + axes.y[0] * v * ry * rim + back[0] * backLen,
+    center[1] + axes.x[1] * u * rx * rim + axes.y[1] * v * ry * rim + back[1] * backLen,
+    center[2] + axes.x[2] * u * rx * rim + axes.y[2] * v * ry * rim + back[2] * backLen,
+  ];
+}
+
+/** Boom tip on the anti-sun face, past the rim on the side toward `target`. */
+export function boomTip(center, axes, rx, ry, target, reflR = 0) {
+  return boomTipFixed(center, axes, rx, ry, boomPlaneSign(axes, rx, ry, center, target).sign, reflR);
+}
+
 export function mat4FromTRS(tx, ty, tz, rx, ry, rz, sx, sy, sz) {
   const cx = Math.cos(rx), sxr = Math.sin(rx);
   const cy = Math.cos(ry), syr = Math.sin(ry);
@@ -116,4 +235,17 @@ export function coneDir(axis, cosAlpha, u1, u2) {
     t0[1] * cp * sinT + t1[1] * sp * sinT + axis[1] * cosT,
     t0[2] * cp * sinT + t1[2] * sp * sinT + axis[2] * cosT,
   ];
+}
+
+export function raySphere(rd, cx, cy, cz, r) {
+  const b = -(cx * rd[0] + cy * rd[1] + cz * rd[2]);
+  const c = cx * cx + cy * cy + cz * cz - r * r;
+  const disc = b * b - c;
+  if (disc < 0) return Infinity;
+  const s = Math.sqrt(disc);
+  const t0 = -b - s;
+  const t1 = -b + s;
+  if (t0 > 1e-5) return t0;
+  if (t1 > 1e-5) return t1;
+  return Infinity;
 }

@@ -2,34 +2,54 @@ import { computeOrbitElements } from "./ephemeris.js";
 
 export const BODY_FLOATS = 24;
 export const MAX_BODIES = 16;
-export const ASTEROID_COUNT = 2600;
+export const MAIN_BELT_COUNT = 2200;
+export const KUIPER_COUNT = 1600;
+export const ROCK_COUNT = MAIN_BELT_COUNT + KUIPER_COUNT;
 export const L_SUN = 3.826e26;
 export const AU_KM = 149597870.7;
 export const PLUTO_AU = 39.48;
 export const YEAR = 8;
-export const PHYS_CONE_RAYS = 48;
-export const VIS_UNIFORM_RAYS = 900;
-export const VIS_CONE_RAYS = 18;
-export const VIS_BELT_RAYS = 70;
-export const STAR_COUNT = 1800;
 
-export const BELT = {
+function fillBeltStats(b) {
+  b.areaKm2 = 4 * Math.PI * (b.rAu * AU_KM) ** 2;
+  b.skyCover = b.sigmaKm2 / b.areaKm2;
+  b.bandFrac = Math.sin(b.iMax);
+  b.inBandTau = b.skyCover / b.bandFrac;
+  b.interceptedW = L_SUN * b.skyCover;
+  b.absorbedW = b.interceptedW * (1 - b.albedo);
+  return b;
+}
+
+// Main belt: ~1.3e6 with D ≥ 1 km (Bottke/Tedesco-style census); covering at 2.7 AU.
+export const BELT = fillBeltStats({
   nKm: 1.3e6,
   n100m: 2.0e7,
   sigmaKm2: 1.0e7,
   rAu: 2.7,
+  rInnerAu: 2.2,
+  rOuterAu: 3.2,
   albedo: 0.09,
   iMax: 15 * Math.PI / 180,
   visInner: 11.5,
   visOuter: 14.1,
-};
+});
 
-BELT.areaKm2 = 4 * Math.PI * (BELT.rAu * AU_KM) ** 2;
-BELT.skyCover = BELT.sigmaKm2 / BELT.areaKm2;
-BELT.bandFrac = Math.sin(BELT.iMax);
-BELT.inBandTau = BELT.skyCover / BELT.bandFrac;
-BELT.interceptedW = L_SUN * BELT.skyCover;
-BELT.absorbedW = BELT.interceptedW * (1 - BELT.albedo);
+// Classical Kuiper belt: 30–50 AU (NASA; Kuiper cliff at ~48–50 AU).
+// D ≥ 100 km: ~1e5 (NASA hundreds of thousands; OSSOS ~6.6e4 classical at p=0.04 plus resonants).
+// D ≥ 1 km: ~3e7 (broken power law q~2–3 below the ~100 km roll-over; NASA “millions”).
+// Covering: large bodies dominate if q ≲ 3. Albedo ~0.10; thicker than the main belt (i to ~20°).
+export const KUIPER = fillBeltStats({
+  nKm: 3.0e7,
+  n100km: 1.0e5,
+  sigmaKm2: 8.0e8,
+  rAu: 42,
+  rInnerAu: 30,
+  rOuterAu: 50,
+  albedo: 0.10,
+  iMax: 20 * Math.PI / 180,
+  visInner: 29.9,
+  visOuter: 39.5,
+});
 
 export const BODIES = [
   { name: "Sun", color: [1.0, 0.82, 0.35], radius: 2.4, dist: 0, period: 1, spin: 0.04, tilt: 0, emissive: 1, parent: -1, physDistAu: 0, physRadiusKm: 696000, albedo: 0 },
@@ -55,25 +75,37 @@ for (const b of BODIES) {
   b.node = el.node;
 }
 
+export const VIS_PER_AU = BODIES.find((b) => b.name === "Earth").dist;
 export const SATURN_INDEX = 7;
 export const ENERGY_BODIES = BODIES.map((_, i) => i).filter((i) => i > 0);
-export const MAX_VIS_RAYS = VIS_UNIFORM_RAYS + ENERGY_BODIES.length * VIS_CONE_RAYS + VIS_BELT_RAYS;
 
-export function createAsteroids(n) {
+export function createBeltRocks(n, belt, icy) {
   const list = [];
+  const iScale = icy ? 0.28 : 0.16;
+  const spanAu = belt.rOuterAu - belt.rInnerAu;
   for (let i = 0; i < n; i++) {
-    const dist = BELT.visInner + Math.random() * (BELT.visOuter - BELT.visInner);
+    const u = Math.random();
+    const au = belt.rInnerAu + u * spanAu;
     list.push({
-      dist,
+      u,
+      icy,
       angle: Math.random() * Math.PI * 2,
-      inc: (Math.random() + Math.random() - 1) * 0.16,
-      radius: 0.01 + Math.random() ** 2.2 * 0.038,
-      color: [
-        0.42 + Math.random() * 0.22,
-        0.38 + Math.random() * 0.14,
-        0.32 + Math.random() * 0.1,
-      ],
-      period: 4.6 * (dist / 12.8) ** 1.5,
+      inc: (Math.random() + Math.random() - 1) * iScale,
+      radius: icy
+        ? 0.008 + Math.random() ** 2.4 * 0.032
+        : 0.01 + Math.random() ** 2.2 * 0.038,
+      color: icy
+        ? [
+          0.58 + Math.random() * 0.22,
+          0.5 + Math.random() * 0.16,
+          0.46 + Math.random() * 0.14,
+        ]
+        : [
+          0.42 + Math.random() * 0.22,
+          0.38 + Math.random() * 0.14,
+          0.32 + Math.random() * 0.1,
+        ],
+      period: au ** 1.5,
       spin: (Math.random() - 0.5) * 3,
     });
   }
@@ -88,9 +120,4 @@ export function writeInstance(data, i, model, color, emissive) {
   data[o + 18] = color[2];
   data[o + 19] = 1;
   data[o + 20] = emissive;
-}
-
-export function planetOrbitScales() {
-  const planetOrbits = BODIES.filter((b) => b.parent === 0 && b.dist > 0).map((b) => b.dist);
-  return [...planetOrbits, BELT.visInner, BELT.visOuter];
 }
