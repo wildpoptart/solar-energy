@@ -47,6 +47,23 @@ const sunAheadEl = document.getElementById("sun-ahead");
 const hudHint = document.querySelector("#hud .hint");
 const showArrayRaysEl = document.getElementById("show-array-rays");
 const resetSampleBtn = document.getElementById("reset-sample");
+const welcomeEl = document.getElementById("welcome");
+const welcomeOk = document.getElementById("welcome-ok");
+
+function dismissWelcome() {
+  if (!welcomeEl || welcomeEl.hidden) return;
+  welcomeEl.hidden = true;
+}
+if (welcomeEl) {
+  welcomeOk?.addEventListener("click", dismissWelcome);
+  welcomeEl.addEventListener("click", (e) => {
+    if (e.target === welcomeEl) dismissWelcome();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") dismissWelcome();
+  });
+  welcomeOk?.focus();
+}
 
 function fail(message) {
   errorEl.textContent = message;

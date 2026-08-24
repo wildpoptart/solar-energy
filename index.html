@@ -347,9 +347,70 @@
       .array-size input[type="range"]:disabled {
         opacity: 0.4;
       }
+      #welcome {
+        position: absolute;
+        inset: 0;
+        z-index: 20;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        background: rgba(0, 0, 0, 0.55);
+        backdrop-filter: blur(6px);
+      }
+      #welcome[hidden] {
+        display: none;
+      }
+      .welcome-card {
+        width: min(440px, 100%);
+        color: #d5dde6;
+        background: rgba(8, 10, 14, 0.94);
+        border: 1px solid #2a323c;
+        border-radius: 10px;
+        padding: 20px 22px 18px;
+        font-size: 13px;
+        line-height: 1.5;
+        box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+      }
+      .welcome-card h2 {
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        margin-bottom: 10px;
+      }
+      .welcome-card p {
+        color: #c5cdd6;
+        margin-bottom: 12px;
+      }
+      .welcome-card ul {
+        margin: 0 0 16px;
+        padding-left: 18px;
+        color: #8b96a3;
+      }
+      .welcome-card li {
+        margin-bottom: 6px;
+      }
+      .welcome-card li:last-child {
+        margin-bottom: 0;
+      }
+      .welcome-card b {
+        color: #d5dde6;
+        font-weight: 600;
+      }
+      #welcome-ok {
+        display: block;
+        width: 100%;
+        padding: 8px 12px;
+        background: #2a3340;
+        border-color: #e8c15a;
+        color: #e8c15a;
+      }
+      #welcome-ok:hover {
+        background: #334050;
+      }
       #error {
         position: absolute;
         inset: 0;
+        z-index: 30;
         display: none;
         place-items: center;
         color: #e8c8c8;
@@ -511,6 +572,23 @@
         </div>
       </div>
     </aside>
+    <div id="welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+      <div class="welcome-card">
+        <h2 id="welcome-title">Solar System Energy</h2>
+        <p>
+          A live model of sunlight in the solar system: how much planets and belts actually intercept, and how Lagrange-point collectors could gather that energy and beam it to the Moon.
+        </p>
+        <ul>
+          <li><b>Drag</b> to orbit, <b>scroll</b> to zoom.</li>
+          <li><b>Click</b> a planet (or its Energy row) to follow it; click again to return to the Sun.</li>
+          <li><b>Real size</b> uses true radii and AU spacing. Leave it off to see the whole system at once.</li>
+          <li><b>Sun ahead</b> keeps the Sun in front of whatever you are following.</li>
+          <li>Info panel: energy budget and Lagrange points. Solar arrays: enable collectors or pick a scenario.</li>
+        </ul>
+        <p>Enjoy :)</p>
+        <button id="welcome-ok" type="button" onclick="document.getElementById('welcome').hidden = true">Got it</button>
+      </div>
+    </div>
     <div id="error"></div>
     <script type="module" src="./main.js"></script>
   </body>
