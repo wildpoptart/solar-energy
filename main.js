@@ -26,7 +26,7 @@ import { L_COLORS, MAX_ZONE_FILL, MAX_ZONE_LINE, appendLagrangeZones } from "./s
 import {
   SPHERE_SHADER, RING_SHADER, ARRAY_SHADER, HW_SHADER, LINE_SHADER, STAR_SHADER, RAY_SHADER,
 } from "./src/shaders.js";
-import { bindCollapse, bindTabs, showPanelTab } from "./src/ui-panels.js";
+import { bindCollapse, bindTabs, showPanelTab, setCollapsed } from "./src/ui-panels.js";
 import {
   MAX_ARRAYS, MAX_HW, MAX_BEAM_SEGS, bodyAngle, applyArraySizeBounds,
   collectEnabledArrays as updateEnabledArrays,
@@ -74,8 +74,16 @@ const panelEl = document.getElementById("energy");
 const panelToggle = document.getElementById("panel-toggle");
 const arrayPanelEl = document.getElementById("arrays");
 const arrayPanelToggle = document.getElementById("array-panel-toggle");
+const hudEl = document.getElementById("hud");
+const hudToggle = document.getElementById("hud-toggle");
 bindCollapse(panelEl, panelToggle);
 bindCollapse(arrayPanelEl, arrayPanelToggle);
+bindCollapse(hudEl, hudToggle);
+if (window.matchMedia("(max-width: 800px), (hover: none) and (pointer: coarse)").matches) {
+  setCollapsed(panelEl, panelToggle, true);
+  setCollapsed(arrayPanelEl, arrayPanelToggle, true);
+  setCollapsed(hudEl, hudToggle, true);
+}
 bindTabs(panelEl);
 bindTabs(arrayPanelEl);
 
@@ -283,6 +291,10 @@ async function main() {
   let dragTravel = 0;
   let lastX = 0;
   let lastY = 0;
+  const pointers = new Map();
+  let pinching = false;
+  let pinchStartSep = 0;
+  let pinchStartDist = 0;
   let paused = false;
   let speed = Number(speedInput.value);
   let simTime = 0;
@@ -312,22 +324,52 @@ async function main() {
   const accN = new Float64Array(BODIES.length);
 
   canvas.addEventListener("pointerdown", (e) => {
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    canvas.setPointerCapture(e.pointerId);
+    if (pointers.size >= 2) {
+      pinching = true;
+      dragging = false;
+      canvas.classList.remove("dragging");
+      const pts = [...pointers.values()];
+      pinchStartSep = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      pinchStartDist = dist;
+      return;
+    }
     dragging = true;
     dragTravel = 0;
     lastX = e.clientX;
     lastY = e.clientY;
     canvas.classList.add("dragging");
-    canvas.setPointerCapture(e.pointerId);
   });
   function endDrag(e) {
-    const wasClick = dragging && dragTravel < 6;
-    dragging = false;
-    canvas.classList.remove("dragging");
-    if (wasClick && e) pickLagrangeClick(e.clientX, e.clientY);
+    const wasClick = dragging && !pinching && dragTravel < 6 && pointers.size <= 1;
+    const clickX = e.clientX;
+    const clickY = e.clientY;
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinching = false;
+    if (pointers.size === 0) {
+      dragging = false;
+      canvas.classList.remove("dragging");
+      if (wasClick) pickLagrangeClick(clickX, clickY);
+      return;
+    }
+    const p = [...pointers.values()][0];
+    dragging = true;
+    dragTravel = 6;
+    lastX = p.x;
+    lastY = p.y;
+    canvas.classList.add("dragging");
   }
   canvas.addEventListener("pointerup", endDrag);
   canvas.addEventListener("pointercancel", endDrag);
   canvas.addEventListener("pointermove", (e) => {
+    if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinching && pointers.size >= 2) {
+      const pts = [...pointers.values()];
+      const sep = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (pinchStartSep > 1 && sep > 1) dist = clampDist(pinchStartDist * (pinchStartSep / sep));
+      return;
+    }
     if (!dragging) {
       canvas.style.cursor = lagrangeHitAt(e.clientX, e.clientY) ? "pointer" : "";
       return;
@@ -379,7 +421,7 @@ async function main() {
     if (hudHint) {
       hudHint.textContent = on
         ? "Real size · true radii and AU spacing. Zoom or follow a body."
-        : "Drag to orbit · Scroll to zoom";
+        : "Drag to orbit · Scroll or pinch to zoom";
     }
     syncVisualLayout();
     renderLagrange(lagrangePlanet);

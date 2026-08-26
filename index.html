@@ -28,27 +28,32 @@
       }
       #hud {
         position: absolute;
-        left: 20px;
-        bottom: 20px;
+        left: 16px;
+        bottom: 16px;
+        width: min(420px, calc(100vw - 24px));
         color: #d5dde6;
-        font-size: 13px;
-        line-height: 1.5;
-        text-shadow: 0 1px 2px #000;
+        background: rgba(8, 10, 14, 0.82);
+        border: 1px solid #2a323c;
+        border-radius: 10px;
+        padding: 12px 14px 16px;
+        font-size: 12px;
+        line-height: 1.45;
+        backdrop-filter: blur(8px);
         user-select: none;
-        pointer-events: none;
+        z-index: 2;
       }
       #hud h1 {
-        font-size: 16px;
+        font-size: 14px;
         font-weight: 600;
         letter-spacing: 0.04em;
-        margin-bottom: 4px;
+        margin: 0;
       }
       #hud .hint {
         color: #8b96a3;
         margin-bottom: 10px;
+        font-size: 11px;
       }
       #controls {
-        pointer-events: auto;
         display: flex;
         align-items: center;
         gap: 10px;
@@ -95,6 +100,7 @@
         line-height: 1.45;
         backdrop-filter: blur(8px);
         user-select: none;
+        z-index: 2;
       }
       #energy {
         right: 16px;
@@ -102,16 +108,23 @@
       #arrays {
         left: 16px;
         width: min(320px, calc(100vw - 24px));
-        max-height: calc(100vh - 160px);
+        max-height: calc(100vh - 280px);
+      }
+      #hud:not(.collapsed),
+      #energy:not(.collapsed),
+      #arrays:not(.collapsed) {
+        z-index: 4;
       }
       #energy.collapsed,
-      #arrays.collapsed {
+      #arrays.collapsed,
+      #hud.collapsed {
         width: auto;
         overflow: visible;
         padding: 8px 10px;
       }
       #energy.collapsed .panel-body,
-      #arrays.collapsed .panel-body {
+      #arrays.collapsed .panel-body,
+      #hud.collapsed .panel-body {
         display: none;
       }
       .panel-head {
@@ -122,7 +135,8 @@
         margin-bottom: 8px;
       }
       #energy.collapsed .panel-head,
-      #arrays.collapsed .panel-head {
+      #arrays.collapsed .panel-head,
+      #hud.collapsed .panel-head {
         margin-bottom: 0;
       }
       #energy h2,
@@ -133,7 +147,8 @@
         margin: 0;
       }
       #panel-toggle,
-      #array-panel-toggle {
+      #array-panel-toggle,
+      #hud-toggle {
         min-width: 28px;
         padding: 2px 8px;
         font-size: 16px;
@@ -421,21 +436,40 @@
       #error.visible {
         display: grid;
       }
+      @media (max-width: 800px), (hover: none) and (pointer: coarse) {
+        #arrays:not(.collapsed) {
+          width: min(400px, calc(100vw - 24px));
+          max-height: calc(100vh - 32px);
+        }
+      }
     </style>
   </head>
   <body>
     <canvas id="gpu"></canvas>
     <div id="hud">
-      <h1>Solar System</h1>
-      <div class="hint">Drag to orbit · Scroll to zoom</div>
-      <div id="controls">
-        <button id="pause" type="button">Pause</button>
-        <label for="speed">Speed</label>
-        <input id="speed" type="range" min="0" max="4" step="0.1" value="4" />
-        <span id="speed-label">4×</span>
-        <label><input id="real-size" type="checkbox" /> Real size</label>
-        <label><input id="show-stars" type="checkbox" checked /> Stars</label>
-        <label title="When following a body or array, keep it centered with the Sun straight ahead. Off uses a fixed world orbit."><input id="sun-ahead" type="checkbox" /> Sun ahead</label>
+      <div class="panel-head">
+        <h1>Solar System</h1>
+        <button id="hud-toggle" type="button" aria-expanded="true" title="Collapse">–</button>
+      </div>
+      <div class="panel-body">
+        <div class="hint">Drag to orbit · Scroll or pinch to zoom</div>
+        <div id="controls">
+          <button id="pause" type="button">Pause</button>
+          <label for="speed">Speed</label>
+          <input id="speed" type="range" min="0" max="4" step="0.1" value="4" />
+          <span id="speed-label">4×</span>
+          <label><input id="real-size" type="checkbox" /> Real size</label>
+          <label><input id="show-stars" type="checkbox" checked /> Stars</label>
+          <label title="When following a body or array, keep it centered with the Sun straight ahead. Off uses a fixed world orbit."><input id="sun-ahead" type="checkbox" /> Sun ahead</label>
+        </div>
+        <div class="energy-controls">
+          <label><input id="show-belts" type="checkbox" checked /> Show asteroid belts</label>
+          <label><input id="show-rays" type="checkbox" checked /> Show rays</label>
+          <label><input id="hide-missed" type="checkbox" /> Hide missed rays</label>
+          <label><input id="hide-asteroid-rays" type="checkbox" /> Hide asteroid rays</label>
+          <label><input id="show-array-rays" type="checkbox" checked /> Show array rays</label>
+          <button id="reset-sample" type="button">Reset sample</button>
+        </div>
       </div>
     </div>
     <aside id="energy">
@@ -490,14 +524,6 @@
             <p id="e-kuiper-block"></p>
             <p id="e-kuiper-abs"></p>
             <p id="e-kuiper-note"></p>
-          </div>
-          <div class="energy-controls">
-            <label><input id="show-belts" type="checkbox" checked /> Show asteroid belts</label>
-            <label><input id="show-rays" type="checkbox" checked /> Show rays</label>
-            <label><input id="hide-missed" type="checkbox" /> Hide missed rays</label>
-            <label><input id="hide-asteroid-rays" type="checkbox" /> Hide asteroid rays</label>
-            <label><input id="show-array-rays" type="checkbox" checked /> Show array rays</label>
-            <button id="reset-sample" type="button">Reset sample</button>
           </div>
         </div>
         <div id="tab-lagrange" class="tab-pane" hidden>
@@ -579,7 +605,7 @@
           A live model of sunlight in the solar system: how much planets and belts actually intercept, and how Lagrange-point collectors could gather that energy and beam it to the Moon.
         </p>
         <ul>
-          <li><b>Drag</b> to orbit, <b>scroll</b> to zoom.</li>
+          <li><b>Drag</b> to orbit. <b>Scroll</b> or <b>pinch</b> to zoom.</li>
           <li><b>Click</b> a planet (or its Energy row) to follow it; click again to return to the Sun.</li>
           <li><b>Real size</b> uses true radii and AU spacing. Leave it off to see the whole system at once.</li>
           <li><b>Sun ahead</b> keeps the Sun in front of whatever you are following.</li>

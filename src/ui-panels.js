@@ -1,9 +1,13 @@
+export function setCollapsed(panel, toggle, collapsed) {
+  panel.classList.toggle("collapsed", collapsed);
+  toggle.textContent = collapsed ? "+" : "–";
+  toggle.setAttribute("aria-expanded", String(!collapsed));
+  toggle.title = collapsed ? "Expand" : "Collapse";
+}
+
 export function bindCollapse(panel, toggle) {
   toggle.addEventListener("click", () => {
-    const collapsed = panel.classList.toggle("collapsed");
-    toggle.textContent = collapsed ? "+" : "–";
-    toggle.setAttribute("aria-expanded", String(!collapsed));
-    toggle.title = collapsed ? "Expand" : "Collapse";
+    setCollapsed(panel, toggle, !panel.classList.contains("collapsed"));
   });
 }
 
