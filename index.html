@@ -84,10 +84,10 @@
       button:hover {
         background: #252d36;
       }
-      #energy,
-      #arrays {
+      #energy {
         position: absolute;
         top: 16px;
+        right: 16px;
         width: min(400px, calc(100vw - 24px));
         max-height: calc(100vh - 32px);
         overflow: auto;
@@ -102,21 +102,40 @@
         user-select: none;
         z-index: 2;
       }
-      #energy {
-        right: 16px;
-      }
-      #arrays {
+      #left-panels {
+        position: absolute;
         left: 16px;
-        width: min(320px, calc(100vw - 24px));
+        top: 16px;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
         max-height: calc(100vh - 280px);
+        overflow: auto;
+        z-index: 2;
+      }
+      #arrays,
+      #dyson {
+        width: min(320px, calc(100vw - 24px));
+        overflow: auto;
+        color: #d5dde6;
+        background: rgba(8, 10, 14, 0.82);
+        border: 1px solid #2a323c;
+        border-radius: 10px;
+        padding: 12px 14px 16px;
+        font-size: 12px;
+        line-height: 1.45;
+        backdrop-filter: blur(8px);
+        user-select: none;
       }
       #hud:not(.collapsed),
       #energy:not(.collapsed),
-      #arrays:not(.collapsed) {
+      #left-panels:has(:not(.collapsed)) {
         z-index: 4;
       }
       #energy.collapsed,
       #arrays.collapsed,
+      #dyson.collapsed,
       #hud.collapsed {
         width: auto;
         overflow: visible;
@@ -124,6 +143,7 @@
       }
       #energy.collapsed .panel-body,
       #arrays.collapsed .panel-body,
+      #dyson.collapsed .panel-body,
       #hud.collapsed .panel-body {
         display: none;
       }
@@ -136,11 +156,13 @@
       }
       #energy.collapsed .panel-head,
       #arrays.collapsed .panel-head,
+      #dyson.collapsed .panel-head,
       #hud.collapsed .panel-head {
         margin-bottom: 0;
       }
       #energy h2,
-      #arrays h2 {
+      #arrays h2,
+      #dyson h2 {
         font-size: 14px;
         font-weight: 600;
         letter-spacing: 0.04em;
@@ -148,6 +170,7 @@
       }
       #panel-toggle,
       #array-panel-toggle,
+      #dyson-toggle,
       #hud-toggle {
         min-width: 28px;
         padding: 2px 8px;
@@ -172,7 +195,8 @@
         display: none;
       }
       #energy .note,
-      #arrays .note {
+      #arrays .note,
+      #dyson .note {
         color: #8b96a3;
         margin-bottom: 12px;
         font-size: 11px;
@@ -437,9 +461,13 @@
         display: grid;
       }
       @media (max-width: 800px), (hover: none) and (pointer: coarse) {
-        #arrays:not(.collapsed) {
+        #left-panels:has(:not(.collapsed)) {
           width: min(400px, calc(100vw - 24px));
           max-height: calc(100vh - 32px);
+        }
+        #arrays:not(.collapsed),
+        #dyson:not(.collapsed) {
+          width: 100%;
         }
       }
     </style>
@@ -500,6 +528,11 @@
             <b id="e-int"></b>
             <em id="e-int-pct"></em>
           </div>
+          <div class="stat">
+            <span>Dyson sphere</span>
+            <b id="e-dyson"></b>
+            <em id="e-dyson-pct"></em>
+          </div>
           <p class="follow-hint">Click a body to follow it. Click again to return to the Sun.</p>
           <table>
             <thead>
@@ -537,6 +570,7 @@
         </div>
       </div>
     </aside>
+    <div id="left-panels">
     <aside id="arrays">
       <div class="panel-head">
         <h2>Solar arrays</h2>
@@ -598,6 +632,46 @@
         </div>
       </div>
     </aside>
+    <aside id="dyson">
+      <div class="panel-head">
+        <h2>Dyson sphere</h2>
+        <button id="dyson-toggle" type="button" aria-expanded="true" title="Collapse">–</button>
+      </div>
+      <div class="panel-body">
+        <p class="note">Soccer-ball shell: 12 pentagons and the rest hexagons, sharing edges with no overlap. Coverage, density, and panel size stay locked. At 100% coverage the faces meet so no sunlight leaves the system.</p>
+        <div class="array-size">
+          <div class="array-size-row"><span>Coverage</span><b id="dyson-cover-label">0%</b></div>
+          <input id="dyson-cover" type="range" min="0" max="100" step="0.1" value="0" />
+        </div>
+        <div class="scenario-row">
+          <label for="dyson-radius">Radius</label>
+          <select id="dyson-radius"></select>
+        </div>
+        <div class="array-size">
+          <div class="array-size-row"><span>Density</span><b id="dyson-density-label">25%</b></div>
+          <input id="dyson-density" type="range" min="0" max="100" step="1" value="25" />
+        </div>
+        <div class="array-size">
+          <div class="array-size-row"><span>Panel size</span><b id="dyson-size-label">—</b></div>
+          <input id="dyson-size" type="range" min="0" max="1000" step="1" value="500" />
+        </div>
+        <label class="array-opt" title="Same routing as the arrays: Earth–Moon L4/L5/L2, Mercury/Venus detours, planet-limb grazes."><input id="dyson-lasers" type="checkbox" /> Transfer lasers to Moon</label>
+        <p class="note" id="dyson-empty">Set coverage above 0% to intercept sunlight and draw the swarm.</p>
+        <div id="dyson-stats" hidden>
+          <div class="stat"><span>Panels</span><b id="dyson-n"></b></div>
+          <div class="stat"><span>Incident</span><b id="dyson-incident"></b><em id="dyson-incident-pct"></em></div>
+          <div class="stat"><span>Electric</span><b id="dyson-electric"></b><em id="dyson-electric-pct"></em></div>
+          <div class="stat"><span>Collected / year</span><b id="dyson-energy"></b></div>
+          <div class="stat"><span>Est. cost</span><b id="dyson-cost"></b></div>
+          <div class="stat"><span>Vs Earth</span><b id="dyson-vs-earth"></b><em>electricity use, 2024</em></div>
+          <div id="dyson-laser-stats" hidden>
+            <div class="stat"><span>Laser out</span><b id="dyson-laser"></b><em>after DC→optical</em></div>
+            <div class="stat"><span>Received at Moon</span><b id="dyson-moon"></b><em id="dyson-laser-note"></em></div>
+          </div>
+        </div>
+      </div>
+    </aside>
+    </div>
     <div id="welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
       <div class="welcome-card">
         <h2 id="welcome-title">Solar System Energy</h2>

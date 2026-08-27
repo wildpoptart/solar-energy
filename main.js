@@ -5,8 +5,8 @@ import {
   makeRng, randomDir, coneDir, raySphere, cross, normalize,
 } from "./src/math.js";
 import {
-  formatSci, formatFracPct, formatYards,
-  ARRAY_SIZE_STEP_YD,
+  formatSci, formatFracPct, formatYards, formatUsd, formatVsEarth,
+  ARRAY_SIZE_STEP_YD, YARD_KM,
 } from "./src/format.js";
 import {
   createSphere, createUnitDisc, createUnitBox, createUnitQuad, createUnitTadpole,
@@ -24,13 +24,19 @@ import {
 } from "./src/scenarios.js";
 import { L_COLORS, MAX_ZONE_FILL, MAX_ZONE_LINE, appendLagrangeZones } from "./src/zones.js";
 import {
-  SPHERE_SHADER, RING_SHADER, ARRAY_SHADER, HW_SHADER, LINE_SHADER, STAR_SHADER, RAY_SHADER,
+  SPHERE_SHADER, RING_SHADER, ARRAY_SHADER, DYSON_SHADER, HW_SHADER, LINE_SHADER, STAR_SHADER, RAY_SHADER,
 } from "./src/shaders.js";
 import { bindCollapse, bindTabs, showPanelTab, setCollapsed } from "./src/ui-panels.js";
 import {
   MAX_ARRAYS, MAX_HW, MAX_BEAM_SEGS, bodyAngle, applyArraySizeBounds,
   collectEnabledArrays as updateEnabledArrays,
 } from "./src/arrays.js";
+import {
+  MAX_DYSON_VERTS, MAX_DYSON_INDICES, DYSON_VERT_FLOATS, MAX_DYSON_BEAM_SEGS,
+  dysonFreqFromDensity, dysonDensityFromFreq,
+  packDiameterYards, dysonSizeMaxYards, sizeYardsFromCoverage,
+  coverageFromSizeYards, dysonBudget, fillDysonMesh,
+} from "./src/dyson.js";
 
 const canvas = document.getElementById("gpu");
 const errorEl = document.getElementById("error");
@@ -74,18 +80,35 @@ const panelEl = document.getElementById("energy");
 const panelToggle = document.getElementById("panel-toggle");
 const arrayPanelEl = document.getElementById("arrays");
 const arrayPanelToggle = document.getElementById("array-panel-toggle");
+const dysonPanelEl = document.getElementById("dyson");
+const dysonToggle = document.getElementById("dyson-toggle");
 const hudEl = document.getElementById("hud");
 const hudToggle = document.getElementById("hud-toggle");
 bindCollapse(panelEl, panelToggle);
 bindCollapse(arrayPanelEl, arrayPanelToggle);
+bindCollapse(dysonPanelEl, dysonToggle);
 bindCollapse(hudEl, hudToggle);
 if (window.matchMedia("(max-width: 800px), (hover: none) and (pointer: coarse)").matches) {
   setCollapsed(panelEl, panelToggle, true);
   setCollapsed(arrayPanelEl, arrayPanelToggle, true);
+  setCollapsed(dysonPanelEl, dysonToggle, true);
   setCollapsed(hudEl, hudToggle, true);
 }
 bindTabs(panelEl);
 bindTabs(arrayPanelEl);
+
+const dysonRadiusEl = document.getElementById("dyson-radius");
+const dysonCoverEl = document.getElementById("dyson-cover");
+const dysonDensityEl = document.getElementById("dyson-density");
+const dysonSizeEl = document.getElementById("dyson-size");
+const dysonLasersEl = document.getElementById("dyson-lasers");
+for (const b of LAGRANGE_BODIES) {
+  const opt = document.createElement("option");
+  opt.value = b.name;
+  opt.textContent = `${b.name} · ${b.physDistAu} AU`;
+  dysonRadiusEl.appendChild(opt);
+}
+dysonRadiusEl.value = "Earth";
 
 let lagrangePlanet = "Earth";
 let lagrangeFocus = null;
@@ -304,14 +327,20 @@ async function main() {
   let hideMissed = hideMissedEl.checked;
   let hideAsteroidRays = hideAsteroidRaysEl.checked;
   let showBelts = showBeltsEl.checked;
-    let showStars = showStarsEl.checked;
-    let sunAhead = sunAheadEl.checked;
+  let showStars = showStarsEl.checked;
+  let sunAhead = sunAheadEl.checked;
   let showArrayRays = showArrayRaysEl.checked;
   let arrayCircleMax = document.getElementById("array-circle").checked;
   let arraySizeYards = ARRAY_SIZE_STEP_YD;
   let arraySizeUserSet = false;
   let arraySizeFollow = false;
   let arrayFollowR = 0;
+  let dysonCoverage = Number(dysonCoverEl.value);
+  let dysonDensity = Number(dysonDensityEl.value);
+  let dysonFreq = dysonFreqFromDensity(dysonDensity);
+  let dysonSizeYards = ARRAY_SIZE_STEP_YD;
+  let dysonLock = false;
+  let dysonLasers = dysonLasersEl.checked;
   const arraySizeInput = document.getElementById("array-size");
   const arraySizeLabel = document.getElementById("array-size-label");
   let lagrangeZoomPending = false;
@@ -454,6 +483,75 @@ async function main() {
     arraySizeFollow = true;
     markScenarioCustom();
   });
+  function dysonBody() {
+    return BODIES.find((b) => b.name === dysonRadiusEl.value) || BODIES.find((b) => b.name === "Earth");
+  }
+  function formatDysonPct(x) {
+    const n = Number(x);
+    return `${Number.isInteger(n) ? n : n.toFixed(1)}%`;
+  }
+  function pushDysonSliders() {
+    dysonLock = true;
+    const rAu = dysonBody().physDistAu;
+    const maxYd = dysonSizeMaxYards(rAu);
+    dysonCoverEl.value = String(dysonCoverage);
+    document.getElementById("dyson-cover-label").textContent = formatDysonPct(dysonCoverage);
+    dysonDensity = dysonDensityFromFreq(dysonFreq);
+    dysonDensityEl.value = String(dysonDensity);
+    document.getElementById("dyson-density-label").textContent = formatDysonPct(dysonDensity);
+    dysonSizeYards = Math.min(maxYd, Math.max(ARRAY_SIZE_STEP_YD, dysonSizeYards));
+    dysonSizeEl.value = String(yardsToSliderPos(dysonSizeYards, ARRAY_SIZE_STEP_YD, maxYd));
+    document.getElementById("dyson-size-label").textContent = formatYards(dysonSizeYards);
+    dysonLock = false;
+  }
+  function onDysonCoverage() {
+    dysonCoverage = Number(dysonCoverEl.value);
+    if (dysonCoverage > 0 && dysonFreq <= 0) dysonFreq = 1;
+    if (!(dysonCoverage > 0)) dysonSizeYards = ARRAY_SIZE_STEP_YD;
+    else dysonSizeYards = sizeYardsFromCoverage(dysonCoverage / 100, dysonFreq, dysonBody().physDistAu);
+    pushDysonSliders();
+  }
+  function onDysonDensity() {
+    dysonFreq = dysonFreqFromDensity(Number(dysonDensityEl.value));
+    if (dysonFreq <= 0) {
+      dysonCoverage = 0;
+      dysonSizeYards = ARRAY_SIZE_STEP_YD;
+    } else {
+      dysonSizeYards = sizeYardsFromCoverage(dysonCoverage / 100, dysonFreq, dysonBody().physDistAu);
+    }
+    pushDysonSliders();
+  }
+  function onDysonSize() {
+    const rAu = dysonBody().physDistAu;
+    const maxYd = dysonSizeMaxYards(rAu);
+    dysonSizeYards = sliderPosToYards(Number(dysonSizeEl.value), ARRAY_SIZE_STEP_YD, maxYd);
+    if (dysonFreq <= 0) dysonFreq = 1;
+    const pack = packDiameterYards(dysonFreq, rAu);
+    if (dysonSizeYards > pack && dysonFreq > 1) {
+      while (dysonFreq > 1 && packDiameterYards(dysonFreq, rAu) < dysonSizeYards) dysonFreq--;
+    }
+    dysonCoverage = coverageFromSizeYards(dysonSizeYards, dysonFreq, rAu) * 100;
+    pushDysonSliders();
+  }
+  dysonCoverEl.addEventListener("input", () => {
+    if (!dysonLock) onDysonCoverage();
+  });
+  dysonDensityEl.addEventListener("input", () => {
+    if (!dysonLock) onDysonDensity();
+  });
+  dysonSizeEl.addEventListener("input", () => {
+    if (!dysonLock) onDysonSize();
+  });
+  dysonRadiusEl.addEventListener("change", () => {
+    if (dysonCoverage > 0 && dysonFreq > 0) {
+      dysonSizeYards = sizeYardsFromCoverage(dysonCoverage / 100, dysonFreq, dysonBody().physDistAu);
+    }
+    pushDysonSliders();
+  });
+  dysonLasersEl.addEventListener("change", () => {
+    dysonLasers = dysonLasersEl.checked;
+  });
+  onDysonDensity();
   document.getElementById("array-eff").textContent = `${Math.round(ARRAY_TECH.efficiency * 100)}%`;
   document.getElementById("moon-reset").addEventListener("click", () => {
     moonStoredWh = 0;
@@ -610,6 +708,17 @@ async function main() {
   });
   device.queue.writeBuffer(arrayTadpoleIB, 0, arrayTadpole.indices);
 
+  const dysonVert = new Float32Array(MAX_DYSON_VERTS * DYSON_VERT_FLOATS);
+  const dysonIdx = new Uint16Array(MAX_DYSON_INDICES);
+  const dysonMeshVB = device.createBuffer({
+    size: dysonVert.byteLength,
+    usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+  });
+  const dysonMeshIB = device.createBuffer({
+    size: dysonIdx.byteLength,
+    usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST,
+  });
+
   function uploadMesh(mesh) {
     const vb = device.createBuffer({
       size: mesh.vertices.byteLength,
@@ -697,7 +806,7 @@ async function main() {
     size: rayData.byteLength,
     usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
   });
-  const beamData = new Float32Array(MAX_BEAM_SEGS * 2 * 8);
+  const beamData = new Float32Array((MAX_BEAM_SEGS + MAX_DYSON_BEAM_SEGS) * 2 * 8);
   const beamVB = device.createBuffer({
     size: beamData.byteLength,
     usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
@@ -718,6 +827,15 @@ async function main() {
     attributes: [
       { shaderLocation: 0, offset: 0, format: "float32x3" },
       { shaderLocation: 1, offset: 12, format: "float32x3" },
+    ],
+  };
+  const dysonMeshLayout = {
+    arrayStride: 36,
+    attributes: [
+      { shaderLocation: 0, offset: 0, format: "float32x3" },
+      { shaderLocation: 1, offset: 12, format: "float32x3" },
+      { shaderLocation: 2, offset: 24, format: "float32x2" },
+      { shaderLocation: 3, offset: 32, format: "float32" },
     ],
   };
 
@@ -825,6 +943,29 @@ async function main() {
     },
     fragment: {
       module: device.createShaderModule({ code: ARRAY_SHADER }),
+      entryPoint: "fs",
+      targets: [{
+        format,
+        blend: {
+          color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha", operation: "add" },
+          alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" },
+        },
+      }],
+    },
+    primitive: { topology: "triangle-list", cullMode: "none" },
+    depthStencil: { format: "depth24plus", depthWriteEnabled: true, depthCompare: "less" },
+    multisample: { count: sampleCount },
+  });
+
+  const dysonPipeline = device.createRenderPipeline({
+    layout: linePipelineLayout,
+    vertex: {
+      module: device.createShaderModule({ code: DYSON_SHADER }),
+      entryPoint: "vs",
+      buffers: [dysonMeshLayout],
+    },
+    fragment: {
+      module: device.createShaderModule({ code: DYSON_SHADER }),
       entryPoint: "fs",
       targets: [{
         format,
@@ -1012,6 +1153,9 @@ async function main() {
   const arrayVis = [];
   let arrayDiscCount = 0;
   let arrayTadCount = 0;
+  let dysonCount = 0;
+  let dysonIndexCount = 0;
+  let dysonIncidentW = 0;
   let hwBoxCount = 0;
   let hwMirrorCount = 0;
   let hwPadCount = 0;
@@ -1426,10 +1570,60 @@ async function main() {
     get frameId() { return frameId; },
     get realSize() { return realSize; },
     get moonStoredWh() { return moonStoredWh; },
+    get dysonLasers() { return dysonLasers && dysonCoverage > 0 && dysonFreq > 0; },
+    get dysonFreq() { return dysonFreq; },
+    get dysonCoverage() { return dysonCoverage; },
+    get dysonRAu() { return dysonBody().physDistAu; },
+    get dysonVisR() { return visOrbitRadius(dysonBody()); },
+    dysonBeamCache: { freq: -1, routes: new Map() },
   };
 
   function collectEnabledArrays(t) {
     updateEnabledArrays(t, arrayS);
+  }
+
+  function updateDyson(origin) {
+    const body = dysonBody();
+    const empty = !(dysonCoverage > 0);
+    document.getElementById("dyson-empty").hidden = !empty;
+    document.getElementById("dyson-stats").hidden = empty;
+    if (empty) {
+      dysonCount = 0;
+      dysonIndexCount = 0;
+      dysonIncidentW = 0;
+      document.getElementById("dyson-laser-stats").hidden = true;
+      return;
+    }
+    const budget = dysonBudget(dysonCoverage / 100, body.physDistAu);
+    dysonIncidentW = budget.incidentW;
+    const visR = visOrbitRadius(body);
+    const scale = Math.sqrt(Math.min(1, Math.max(0, dysonCoverage / 100)));
+    const mesh = fillDysonMesh(dysonVert, dysonIdx, dysonFreq, visR, scale, origin);
+    dysonCount = mesh.panelCount;
+    dysonIndexCount = mesh.indexCount;
+    const nLabel = mesh.hexCount
+      ? `${mesh.panelCount} (${mesh.pentCount} pent + ${mesh.hexCount} hex)`
+      : `${mesh.pentCount} pentagons`;
+    document.getElementById("dyson-n").textContent = nLabel;
+    document.getElementById("dyson-incident").textContent = formatSci(budget.incidentW, "W");
+    document.getElementById("dyson-incident-pct").textContent = formatFracPct(budget.incidentW / L_SUN);
+    document.getElementById("dyson-electric").textContent = formatSci(budget.electricW, "W");
+    document.getElementById("dyson-electric-pct").textContent = formatFracPct(budget.electricW / L_SUN);
+    document.getElementById("dyson-energy").textContent = formatSci(budget.energyWhYear, "Wh/yr");
+    document.getElementById("dyson-cost").textContent = formatUsd(budget.totalUsd);
+    const earthUseWh = EARTH_ENERGY.useTWh * 1e12;
+    document.getElementById("dyson-vs-earth").textContent = formatVsEarth(budget.energyWhYear, earthUseWh);
+    if (mesh.indexCount) {
+      device.queue.writeBuffer(dysonMeshVB, 0, dysonVert.subarray(0, mesh.vertexCount * DYSON_VERT_FLOATS));
+      device.queue.writeBuffer(dysonMeshIB, 0, dysonIdx.subarray(0, mesh.indexCount));
+    }
+    const laserStats = document.getElementById("dyson-laser-stats");
+    laserStats.hidden = !dysonLasers;
+    if (!dysonLasers || !arrayS.dysonXfer) return;
+    const xfer = arrayS.dysonXfer;
+    document.getElementById("dyson-laser").textContent = formatSci(xfer.laserW, "W");
+    document.getElementById("dyson-moon").textContent = formatSci(xfer.receivedW, "W");
+    document.getElementById("dyson-laser-note").textContent = `${xfer.okN} / ${xfer.n} routed`;
   }
 
   function updateLagrangeZones(t) {
@@ -1617,12 +1811,14 @@ async function main() {
       document.getElementById(`abs-${i}`).textContent = formatSci(absorbedW, "W");
       document.getElementById(`pct-${i}`).textContent = formatFracPct(absorbedW / L_SUN);
     }
-    intercepted += arrayPowerTotal;
+    intercepted += arrayPowerTotal + dysonIncidentW;
     const escaped = Math.max(0, L_SUN - intercepted);
     document.getElementById("e-esc").textContent = formatSci(escaped, "W");
     document.getElementById("e-esc-pct").textContent = formatFracPct(escaped / L_SUN);
     document.getElementById("e-int").textContent = formatSci(intercepted, "W");
     document.getElementById("e-int-pct").textContent = formatFracPct(intercepted / L_SUN);
+    document.getElementById("e-dyson").textContent = formatSci(dysonIncidentW, "W");
+    document.getElementById("e-dyson-pct").textContent = formatFracPct(dysonIncidentW / L_SUN);
   }
 
   let rayCount = 0;
@@ -1637,9 +1833,11 @@ async function main() {
     updateBodies(simTime);
     updateLagrangeZones(simTime);
     collectEnabledArrays(simTime);
+    const origin = cameraTarget();
+    updateDyson(origin);
     if (!paused) {
       moonStoredWh += moonReceivedW * (dt * speed / YEAR) * ARRAY_TECH.hoursPerYear;
-      if (enabledArrays.size) {
+      if (enabledArrays.size || (dysonLasers && dysonCoverage > 0)) {
         document.getElementById("moon-stored").textContent = formatSci(moonStoredWh, "Wh");
       }
     }
@@ -1654,7 +1852,6 @@ async function main() {
     if (showRays) rayCount = castVisualRays();
     updateEnergyUI();
 
-    const origin = cameraTarget();
     const { viewProj, eye } = relativeViewProj(origin);
     const cam = new Float32Array(24);
     cam.set(viewProj, 0);
@@ -1757,6 +1954,14 @@ async function main() {
         pass.setIndexBuffer(arrayTadpoleIB, "uint16");
         pass.drawIndexed(arrayTadpole.indices.length, arrayTadCount, 0, 0, arrayDiscCount);
       }
+    }
+
+    if (dysonIndexCount > 0) {
+      pass.setPipeline(dysonPipeline);
+      pass.setBindGroup(0, lineBindGroup);
+      pass.setVertexBuffer(0, dysonMeshVB);
+      pass.setIndexBuffer(dysonMeshIB, "uint16");
+      pass.drawIndexed(dysonIndexCount);
     }
 
     if (hwBoxCount + hwMirrorCount + hwPadCount > 0) {

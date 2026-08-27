@@ -163,6 +163,61 @@ fn fs(in : VSOut) -> @location(0) vec4<f32> {
 }
 `;
 
+export const DYSON_SHADER = /* wgsl */ `
+struct Camera {
+  viewProj : mat4x4<f32>,
+  eye : vec3<f32>,
+  _pad : f32,
+  origin : vec3<f32>,
+  _pad2 : f32,
+}
+@group(0) @binding(0) var<uniform> camera : Camera;
+
+struct VSOut {
+  @builtin(position) position : vec4<f32>,
+  @location(0) worldPos : vec3<f32>,
+  @location(1) normal : vec3<f32>,
+  @location(2) uv : vec2<f32>,
+  @location(3) kind : f32,
+}
+
+@vertex
+fn vs(
+  @location(0) pos : vec3<f32>,
+  @location(1) normal : vec3<f32>,
+  @location(2) uv : vec2<f32>,
+  @location(3) kind : f32,
+) -> VSOut {
+  var out : VSOut;
+  out.position = camera.viewProj * vec4<f32>(pos, 1.0);
+  out.worldPos = pos + camera.origin;
+  out.normal = normal;
+  out.uv = uv;
+  out.kind = kind;
+  return out;
+}
+
+@fragment
+fn fs(in : VSOut) -> @location(0) vec4<f32> {
+  let uv = in.uv * 0.5 + 0.5;
+  let cell = fract(uv * 14.0);
+  let frame = cell.x < 0.1 || cell.y < 0.1;
+  let N = normalize(in.normal);
+  let Ldir = normalize(-in.worldPos);
+  let V = normalize(camera.eye - in.worldPos);
+  let light = 0.12 + 0.88 * max(dot(N, Ldir), 0.0);
+  let spec = pow(max(dot(N, normalize(Ldir + V)), 0.0), 48.0) * 0.18;
+  if (frame) {
+    return vec4<f32>(vec3<f32>(0.62, 0.66, 0.72) * light, 0.95);
+  }
+  var cellCol = vec3<f32>(0.07, 0.16, 0.36);
+  if (in.kind > 0.5) {
+    cellCol = vec3<f32>(0.16, 0.07, 0.12);
+  }
+  return vec4<f32>(cellCol * light + vec3<f32>(spec), 0.92);
+}
+`;
+
 export const HW_SHADER = /* wgsl */ `
 struct Camera {
   viewProj : mat4x4<f32>,
