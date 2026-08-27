@@ -16,6 +16,7 @@ import {
 import { maxCircleDiameterYards, yardsToSliderPos, enabledMaxCircleYards } from "./scenarios.js";
 import { visPoint } from "./zones.js";
 import { routeDysonBeams, MAX_DYSON_BEAM_SEGS, dysonBudget } from "./dyson.js";
+import { routeHaloBeams, MAX_HALO_BEAM_SEGS } from "./halo.js";
 
 export const MAX_ARRAYS = 64;
 export const MAX_HW = MAX_ARRAYS * 8 + 16;
@@ -189,7 +190,7 @@ export function collectEnabledArrays(t, s) {
   s.arrayTadCount = tad.length;
   const all = disc.concat(tad);
   const empty = s.arrayVis.length === 0;
-  const moonActive = !empty || s.dysonLasers;
+  const moonActive = !empty || s.dysonLasers || s.haloLasers;
   for (let i = 0; i < all.length && i < MAX_ARRAYS; i++) {
     writeInstance(s.arrayData, i, all[i].model, [0.1, 0.2, 0.4], 0);
   }
@@ -585,8 +586,57 @@ export function collectEnabledArrays(t, s) {
     }
   }
 
+  s.haloXfer = null;
+  if (s.haloLasers && s.haloRings.length) {
+    const beamCap = MAX_BEAM_SEGS + MAX_DYSON_BEAM_SEGS + MAX_HALO_BEAM_SEGS;
+    const routed = routeHaloBeams({
+      rings: s.haloRings,
+      electricW: s.haloElectricW,
+      spin: s.haloSpin,
+      visPad: visFar.pos,
+      physPad: physFar.pos,
+      visRelays,
+      physRelays,
+      visPathOcc,
+      visOccNoSun,
+      beamOcc,
+      frameId: s.frameId,
+      cache: s.haloBeamCache,
+    });
+    s.haloXfer = routed;
+    electricBeam += s.haloElectricW;
+    laserW += routed.laserW;
+    afterMirrorsW += routed.afterMirrorsW;
+    receivedW += routed.receivedW;
+    lostW += routed.lostW;
+    for (const note of routed.hopNotes) hopSet.add(note);
+    for (const path of routed.paths) {
+      for (let h = 0; h < path.visHops.length - 1 && s.beamCount < beamCap; h++) {
+        const p0 = path.visHops[h];
+        const p1 = path.visHops[h + 1];
+        writeBeam(s.beamData, s.beamCount++, p0[0], p0[1], p0[2], p1[0], p1[1], p1[2]);
+      }
+      for (let h = 1; h < path.visHops.length - 1; h++) {
+        const p = path.visHops[h];
+        if (path.logicalHops.some((q) => ptNear(p, q))) continue;
+        if (nearestVisBody(p).id === "Sun") continue;
+        grazeMirrors.push({ prev: path.visHops[h - 1], pos: p, next: path.visHops[h + 1] });
+      }
+      for (let h = 0; h < path.relayIds.length; h++) {
+        const id = path.relayIds[h];
+        if (arrayAtEm.has(id) || arrayAtMerc.has(id) || arrayAtVenus.has(id)) continue;
+        if (usedMirrors[id]) continue;
+        usedMirrors[id] = {
+          prev: path.logicalHops[h],
+          pos: path.logicalHops[h + 1],
+          next: path.logicalHops[h + 2],
+        };
+      }
+    }
+  }
+
   hopNote = hopSet.size ? [...hopSet].join("; ") : "no path";
-  if ((all.length || s.dysonLasers) && !usedMirrors.orbit) {
+  if (moonActive && !usedMirrors.orbit) {
     usedMirrors.orbit = { prev: visRelays.L2, pos: visOrbit.pos, next: visFar.pos };
   }
 
@@ -648,7 +698,7 @@ export function collectEnabledArrays(t, s) {
     s.hwMirrorCount++;
   }
 
-  if (all.length || s.dysonLasers) {
+  if (moonActive) {
     const padW = s.visBodyRadius(moon) * 0.85;
     const padH = s.visBodyRadius(moon) * 0.55;
     writeInstance(
@@ -693,7 +743,7 @@ export function collectEnabledArrays(t, s) {
     document.getElementById("moon-received").textContent = formatSci(receivedW, "W");
     document.getElementById("moon-lost").textContent = formatSci(lostW, "W");
     document.getElementById("moon-lost-pct").textContent = electricBeam > 0
-      ? `${((lostW / electricBeam) * 100).toFixed(1)}% of ${s.dysonLasers ? "beamed" : "array"} electric`
+      ? `${((lostW / electricBeam) * 100).toFixed(1)}% of ${s.dysonLasers || s.haloLasers ? "beamed" : "array"} electric`
       : "0% of array electric";
     document.getElementById("moon-stored").textContent = formatSci(s.moonStoredWh, "Wh");
   }

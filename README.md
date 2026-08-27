@@ -64,11 +64,12 @@ If a personal GitHub Pages site already uses a custom domain (for example `https
 | Real size | True radii and true AU spacing (Earth = 1 AU). L1/L2 sit outside the globe. Off keeps the compressed layout. |
 | Scenario (Arrays panel) | Apply a prebuilt collector setup (all points, all L1–L5, inner/outer planets, or 2× Earth at Mercury L1); **Custom** keeps your edits |
 | Dyson sphere | Soccer-ball shell (pentagons + hexagons) at a planet’s orbit. Coverage, density, and panel size stay locked; 100% coverage seals the sphere. Optional transfer lasers to the Moon. Sits under Solar arrays. |
+| Halo rings | Nested gyro-style hoops of sun-facing arrays between two planet orbits. Successive rings spin on perpendicular axes in opposite directions. Thickness sets intercepted sunlight; extra rings add hardware and lasers. |
 | Welcome | First load; **Got it**, click outside, or Escape |
 
 ## What it models
 
-**Energy.** Rays leave the Sun. The panel reports solar luminosity, power that still escapes past Pluto, and power intercepted by planets, the Moon, both asteroid belts, Lagrange arrays, and a Dyson swarm. Planet absorption uses real physical radii and Bond albedos; the 3D spheres are only visual.
+**Energy.** Rays leave the Sun. The panel reports solar luminosity, power that still escapes past Pluto, and power intercepted by planets, the Moon, both asteroid belts, Lagrange arrays, a Dyson swarm, and halo rings. Planet absorption uses real physical radii and Bond albedos; the 3D spheres are only visual.
 
 **Belts.** The main belt (Mars–Jupiter) and the classical Kuiper belt (Neptune out to the Kuiper cliff) are covering estimates, not a rock-by-rock census. A few thousand drawn rocks stand in for the populations below.
 
@@ -83,6 +84,8 @@ Kuiper D ≥ 1 km is uncertain by about 10× (size distribution flattens below ~
 **Lagrange arrays.** On the Lagrange tab, follow a planet, then enable collectors at L1–L5 (Sun–planet) or Earth–Moon L points. The Arrays **Scenario** menu can turn on every point, every L1 / L2 / L3 / L4 / L5, **all inner planets** (Mercury–Mars plus Earth–Moon), **all outer planets** (Jupiter–Pluto), or the Mercury L1 2×-Earth preset. Collectors face the Sun. Size is array diameter in 100-yard steps. Power includes planet/Moon eclipses (umbra and penumbra). L2 is behind the planet: Mercury–Earth still see a ring of sun at the collinear point; Mars and outward that point is in umbra unless the array is wide enough to see around the shadow. The Lagrange tab shows **L2 vs umbra** for the followed planet.
 
 **Dyson sphere.** The left-hand Dyson panel places a sun-centered soccer-ball shell (12 pentagons plus hexagons) at a chosen planet’s orbit. Coverage, density, and panel size stay locked together. At **100% coverage** the faces meet edge to edge with no gaps or overlaps and intercept the whole solar luminosity (escaped power goes to zero). Coverage starts at 0%. **Transfer lasers to Moon** (off by default) beams each panel to the lunar far-side pad using the same Lagrange-mirror routing as the arrays (Earth–Moon L4/L5/L2, Mercury/Venus detours, and planet-limb grazes).
+
+**Halo rings.** Concentric hoops of sun-facing panels between two chosen planet orbits (default Mercury → Earth). Ring count is 0–8 (0 is off). Radii are equally spaced in AU. **Thickness** is the band width of each hoop; neighboring rings are clamped so they do not overlap. Nested rings sit on perpendicular gimbal axes (ecliptic, then polar, then the third Cartesian plane) and **spin opposite ways** at one shared rate, like a gyroscope cage. Concentric rings still share one solar solid-angle budget, so intercepted watts come from the filled belt (driven by thickness), not from stacking ring count. Extra rings still add panel area/cost and, with lasers on, eight emitters per ring along the same Moon path as Dyson. Cost uses the physical area of all rings, Σ 2π Rᵢ × thickness.
 
 Default drawing enlarges planets and compresses orbits so the whole system fits on screen. Mercury is farther from the Sun than a linear AU scale (0.53 of Earth’s orbit instead of 0.39). **Real size** uses true radii **and** true AU spacing (Earth stays at 8 vis units = 1 AU, so Mercury is at 0.387 AU and Pluto at ~39.5 AU). Planets look tiny; zoom out from the Sun or follow a body. Watts still use real km.
 
@@ -120,6 +123,7 @@ src/scene.js        Bodies, belts, vis scale constants
 src/scenarios.js    Array scenarios and size sliders
 src/arrays.js       Enabled collectors, beams, moon pad hardware
 src/dyson.js        Goldberg Dyson shell, locked sliders, coverage and cost
+src/halo.js         Concentric ecliptic halo rings, shared-belt energy, Moon lasers
 src/zones.js        Lagrange zone discs and tadpoles
 src/shaders.js      WGSL programs
 src/ui-panels.js    Panel collapse and tabs

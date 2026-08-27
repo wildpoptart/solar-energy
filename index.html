@@ -115,7 +115,8 @@
         z-index: 2;
       }
       #arrays,
-      #dyson {
+      #dyson,
+      #halo {
         width: min(320px, calc(100vw - 24px));
         overflow: auto;
         color: #d5dde6;
@@ -136,6 +137,7 @@
       #energy.collapsed,
       #arrays.collapsed,
       #dyson.collapsed,
+      #halo.collapsed,
       #hud.collapsed {
         width: auto;
         overflow: visible;
@@ -144,6 +146,7 @@
       #energy.collapsed .panel-body,
       #arrays.collapsed .panel-body,
       #dyson.collapsed .panel-body,
+      #halo.collapsed .panel-body,
       #hud.collapsed .panel-body {
         display: none;
       }
@@ -157,12 +160,14 @@
       #energy.collapsed .panel-head,
       #arrays.collapsed .panel-head,
       #dyson.collapsed .panel-head,
+      #halo.collapsed .panel-head,
       #hud.collapsed .panel-head {
         margin-bottom: 0;
       }
       #energy h2,
       #arrays h2,
-      #dyson h2 {
+      #dyson h2,
+      #halo h2 {
         font-size: 14px;
         font-weight: 600;
         letter-spacing: 0.04em;
@@ -171,6 +176,7 @@
       #panel-toggle,
       #array-panel-toggle,
       #dyson-toggle,
+      #halo-toggle,
       #hud-toggle {
         min-width: 28px;
         padding: 2px 8px;
@@ -196,7 +202,8 @@
       }
       #energy .note,
       #arrays .note,
-      #dyson .note {
+      #dyson .note,
+      #halo .note {
         color: #8b96a3;
         margin-bottom: 12px;
         font-size: 11px;
@@ -466,7 +473,8 @@
           max-height: calc(100vh - 32px);
         }
         #arrays:not(.collapsed),
-        #dyson:not(.collapsed) {
+        #dyson:not(.collapsed),
+        #halo:not(.collapsed) {
           width: 100%;
         }
       }
@@ -532,6 +540,11 @@
             <span>Dyson sphere</span>
             <b id="e-dyson"></b>
             <em id="e-dyson-pct"></em>
+          </div>
+          <div class="stat">
+            <span>Halo rings</span>
+            <b id="e-halo"></b>
+            <em id="e-halo-pct"></em>
           </div>
           <p class="follow-hint">Click a body to follow it. Click again to return to the Sun.</p>
           <table>
@@ -667,6 +680,49 @@
           <div id="dyson-laser-stats" hidden>
             <div class="stat"><span>Laser out</span><b id="dyson-laser"></b><em>after DC→optical</em></div>
             <div class="stat"><span>Received at Moon</span><b id="dyson-moon"></b><em id="dyson-laser-note"></em></div>
+          </div>
+        </div>
+      </div>
+    </aside>
+    <aside id="halo">
+      <div class="panel-head">
+        <h2>Halo rings</h2>
+        <button id="halo-toggle" type="button" aria-expanded="true" title="Collapse">–</button>
+      </div>
+      <div class="panel-body">
+        <p class="note">Concentric gyro rings of sun-facing arrays: successive hoops sit on perpendicular axes and spin opposite ways. Extra rings add hardware and laser emitters; thickness (not ring count) sets intercepted power.</p>
+        <div class="array-size">
+          <div class="array-size-row"><span>Rings</span><b id="halo-n-label">0</b></div>
+          <input id="halo-n" type="range" min="0" max="8" step="1" value="0" />
+        </div>
+        <div class="scenario-row">
+          <label for="halo-inner">Inner</label>
+          <select id="halo-inner"></select>
+        </div>
+        <div class="scenario-row">
+          <label for="halo-outer">Outer</label>
+          <select id="halo-outer"></select>
+        </div>
+        <div class="array-size">
+          <div class="array-size-row"><span>Thickness</span><b id="halo-thick-label">—</b></div>
+          <input id="halo-thick" type="range" min="0" max="100" step="1" value="35" />
+        </div>
+        <div class="array-size">
+          <div class="array-size-row"><span>Spin</span><b id="halo-spin-label">0</b></div>
+          <input id="halo-spin" type="range" min="0" max="100" step="1" value="0" />
+        </div>
+        <label class="array-opt" title="Same routing as the arrays: Earth–Moon L4/L5/L2, Mercury/Venus detours, planet-limb grazes."><input id="halo-lasers" type="checkbox" /> Transfer lasers to Moon</label>
+        <p class="note" id="halo-empty">Set rings above 0 to draw the halo and intercept sunlight.</p>
+        <div id="halo-stats" hidden>
+          <div class="stat"><span>Panels</span><b id="halo-panels"></b></div>
+          <div class="stat"><span>Incident</span><b id="halo-incident"></b><em id="halo-incident-pct"></em></div>
+          <div class="stat"><span>Electric</span><b id="halo-electric"></b><em id="halo-electric-pct"></em></div>
+          <div class="stat"><span>Collected / year</span><b id="halo-energy"></b></div>
+          <div class="stat"><span>Est. cost</span><b id="halo-cost"></b></div>
+          <div class="stat"><span>Vs Earth</span><b id="halo-vs-earth"></b><em>electricity use, 2024</em></div>
+          <div id="halo-laser-stats" hidden>
+            <div class="stat"><span>Laser out</span><b id="halo-laser"></b><em>after DC→optical</em></div>
+            <div class="stat"><span>Received at Moon</span><b id="halo-moon"></b><em id="halo-laser-note"></em></div>
           </div>
         </div>
       </div>

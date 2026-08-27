@@ -37,6 +37,10 @@ import {
   packDiameterYards, dysonSizeMaxYards, sizeYardsFromCoverage,
   coverageFromSizeYards, dysonBudget, fillDysonMesh,
 } from "./src/dyson.js";
+import {
+  MAX_HALO, HALO_SEGMENTS, MAX_HALO_BEAM_SEGS,
+  haloBudget, buildHaloRings, fillHaloInstances,
+} from "./src/halo.js";
 
 const canvas = document.getElementById("gpu");
 const errorEl = document.getElementById("error");
@@ -82,16 +86,20 @@ const arrayPanelEl = document.getElementById("arrays");
 const arrayPanelToggle = document.getElementById("array-panel-toggle");
 const dysonPanelEl = document.getElementById("dyson");
 const dysonToggle = document.getElementById("dyson-toggle");
+const haloPanelEl = document.getElementById("halo");
+const haloToggle = document.getElementById("halo-toggle");
 const hudEl = document.getElementById("hud");
 const hudToggle = document.getElementById("hud-toggle");
 bindCollapse(panelEl, panelToggle);
 bindCollapse(arrayPanelEl, arrayPanelToggle);
 bindCollapse(dysonPanelEl, dysonToggle);
+bindCollapse(haloPanelEl, haloToggle);
 bindCollapse(hudEl, hudToggle);
 if (window.matchMedia("(max-width: 800px), (hover: none) and (pointer: coarse)").matches) {
   setCollapsed(panelEl, panelToggle, true);
   setCollapsed(arrayPanelEl, arrayPanelToggle, true);
   setCollapsed(dysonPanelEl, dysonToggle, true);
+  setCollapsed(haloPanelEl, haloToggle, true);
   setCollapsed(hudEl, hudToggle, true);
 }
 bindTabs(panelEl);
@@ -102,13 +110,23 @@ const dysonCoverEl = document.getElementById("dyson-cover");
 const dysonDensityEl = document.getElementById("dyson-density");
 const dysonSizeEl = document.getElementById("dyson-size");
 const dysonLasersEl = document.getElementById("dyson-lasers");
+const haloInnerEl = document.getElementById("halo-inner");
+const haloOuterEl = document.getElementById("halo-outer");
+const haloNEl = document.getElementById("halo-n");
+const haloThickEl = document.getElementById("halo-thick");
+const haloSpinEl = document.getElementById("halo-spin");
+const haloLasersEl = document.getElementById("halo-lasers");
 for (const b of LAGRANGE_BODIES) {
   const opt = document.createElement("option");
   opt.value = b.name;
   opt.textContent = `${b.name} · ${b.physDistAu} AU`;
   dysonRadiusEl.appendChild(opt);
+  haloInnerEl.appendChild(opt.cloneNode(true));
+  haloOuterEl.appendChild(opt.cloneNode(true));
 }
 dysonRadiusEl.value = "Earth";
+haloInnerEl.value = "Mercury";
+haloOuterEl.value = "Earth";
 
 let lagrangePlanet = "Earth";
 let lagrangeFocus = null;
@@ -341,6 +359,10 @@ async function main() {
   let dysonSizeYards = ARRAY_SIZE_STEP_YD;
   let dysonLock = false;
   let dysonLasers = dysonLasersEl.checked;
+  let haloN = Number(haloNEl.value);
+  let haloThickPct = Number(haloThickEl.value);
+  let haloSpinPct = Number(haloSpinEl.value);
+  let haloLasers = haloLasersEl.checked;
   const arraySizeInput = document.getElementById("array-size");
   const arraySizeLabel = document.getElementById("array-size-label");
   let lagrangeZoomPending = false;
@@ -551,6 +573,49 @@ async function main() {
   dysonLasersEl.addEventListener("change", () => {
     dysonLasers = dysonLasersEl.checked;
   });
+
+  function haloInnerBody() {
+    return BODIES.find((b) => b.name === haloInnerEl.value) || BODIES.find((b) => b.name === "Mercury");
+  }
+  function haloOuterBody() {
+    return BODIES.find((b) => b.name === haloOuterEl.value) || BODIES.find((b) => b.name === "Earth");
+  }
+  function haloSpinAngle(t) {
+    if (!(haloSpinPct > 0)) return 0;
+    return (haloSpinPct / 100) * Math.PI * t / YEAR;
+  }
+  function formatHaloSpin(pct) {
+    if (!(pct > 0)) return "0";
+    const yr = 2 / (pct / 100);
+    return yr >= 10 ? `${yr.toFixed(0)} yr/rev` : `${yr.toFixed(1)} yr/rev`;
+  }
+  function haloThicknessKm() {
+    const n = Math.max(1, haloN);
+    return haloBudget(n, haloInnerBody().physDistAu, haloOuterBody().physDistAu, haloThickPct).thicknessKm;
+  }
+  function syncHaloLabels() {
+    document.getElementById("halo-n-label").textContent = String(haloN);
+    document.getElementById("halo-thick-label").textContent = formatSci(haloThicknessKm(), "km");
+    document.getElementById("halo-spin-label").textContent = formatHaloSpin(haloSpinPct);
+  }
+  haloNEl.addEventListener("input", () => {
+    haloN = Number(haloNEl.value);
+    syncHaloLabels();
+  });
+  haloThickEl.addEventListener("input", () => {
+    haloThickPct = Number(haloThickEl.value);
+    syncHaloLabels();
+  });
+  haloSpinEl.addEventListener("input", () => {
+    haloSpinPct = Number(haloSpinEl.value);
+    syncHaloLabels();
+  });
+  haloInnerEl.addEventListener("change", syncHaloLabels);
+  haloOuterEl.addEventListener("change", syncHaloLabels);
+  haloLasersEl.addEventListener("change", () => {
+    haloLasers = haloLasersEl.checked;
+  });
+  syncHaloLabels();
   onDysonDensity();
   document.getElementById("array-eff").textContent = `${Math.round(ARRAY_TECH.efficiency * 100)}%`;
   document.getElementById("moon-reset").addEventListener("click", () => {
@@ -796,6 +861,10 @@ async function main() {
     size: MAX_ARRAYS * BODY_FLOATS * 4,
     usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
   });
+  const haloBuffer = device.createBuffer({
+    size: MAX_HALO * BODY_FLOATS * 4,
+    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+  });
   const hwBuffer = device.createBuffer({
     size: MAX_HW * BODY_FLOATS * 4,
     usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
@@ -806,7 +875,7 @@ async function main() {
     size: rayData.byteLength,
     usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
   });
-  const beamData = new Float32Array((MAX_BEAM_SEGS + MAX_DYSON_BEAM_SEGS) * 2 * 8);
+  const beamData = new Float32Array((MAX_BEAM_SEGS + MAX_DYSON_BEAM_SEGS + MAX_HALO_BEAM_SEGS) * 2 * 8);
   const beamVB = device.createBuffer({
     size: beamData.byteLength,
     usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
@@ -870,6 +939,13 @@ async function main() {
     entries: [
       { binding: 0, resource: { buffer: cameraBuffer } },
       { binding: 1, resource: { buffer: arrayBuffer } },
+    ],
+  });
+  const haloBindGroup = device.createBindGroup({
+    layout: bindGroupLayout,
+    entries: [
+      { binding: 0, resource: { buffer: cameraBuffer } },
+      { binding: 1, resource: { buffer: haloBuffer } },
     ],
   });
   const hwBindGroup = device.createBindGroup({
@@ -1149,6 +1225,7 @@ async function main() {
   const bodyData = new Float32Array(MAX_BODIES * BODY_FLOATS);
   const asteroidData = new Float32Array(ROCK_COUNT * BODY_FLOATS);
   const arrayData = new Float32Array(MAX_ARRAYS * BODY_FLOATS);
+  const haloData = new Float32Array(MAX_HALO * BODY_FLOATS);
   const hwData = new Float32Array(MAX_HW * BODY_FLOATS);
   const arrayVis = [];
   let arrayDiscCount = 0;
@@ -1156,6 +1233,8 @@ async function main() {
   let dysonCount = 0;
   let dysonIndexCount = 0;
   let dysonIncidentW = 0;
+  let haloCount = 0;
+  let haloIncidentW = 0;
   let hwBoxCount = 0;
   let hwMirrorCount = 0;
   let hwPadCount = 0;
@@ -1576,6 +1655,17 @@ async function main() {
     get dysonRAu() { return dysonBody().physDistAu; },
     get dysonVisR() { return visOrbitRadius(dysonBody()); },
     dysonBeamCache: { freq: -1, routes: new Map() },
+    get haloLasers() { return haloLasers && haloN > 0; },
+    get haloRings() {
+      if (!(haloN > 0)) return [];
+      return buildHaloRings(haloN, haloInnerBody(), haloOuterBody(), haloThickPct, visOrbitRadius).rings;
+    },
+    get haloElectricW() {
+      if (!(haloN > 0)) return 0;
+      return haloBudget(haloN, haloInnerBody().physDistAu, haloOuterBody().physDistAu, haloThickPct).electricW;
+    },
+    get haloSpin() { return haloSpinAngle(simTime); },
+    haloBeamCache: { sig: "", routes: new Map() },
   };
 
   function collectEnabledArrays(t) {
@@ -1624,6 +1714,39 @@ async function main() {
     document.getElementById("dyson-laser").textContent = formatSci(xfer.laserW, "W");
     document.getElementById("dyson-moon").textContent = formatSci(xfer.receivedW, "W");
     document.getElementById("dyson-laser-note").textContent = `${xfer.okN} / ${xfer.n} routed`;
+  }
+
+  function updateHalo(origin) {
+    const empty = !(haloN > 0);
+    document.getElementById("halo-empty").hidden = !empty;
+    document.getElementById("halo-stats").hidden = empty;
+    if (empty) {
+      haloCount = 0;
+      haloIncidentW = 0;
+      document.getElementById("halo-laser-stats").hidden = true;
+      return;
+    }
+    const built = buildHaloRings(haloN, haloInnerBody(), haloOuterBody(), haloThickPct, visOrbitRadius);
+    const budget = built.budget;
+    haloIncidentW = budget.incidentW;
+    haloCount = fillHaloInstances(haloData, built.rings, HALO_SEGMENTS, haloSpinAngle(simTime), origin);
+    if (haloCount) device.queue.writeBuffer(haloBuffer, 0, haloData.subarray(0, haloCount * BODY_FLOATS));
+    document.getElementById("halo-panels").textContent = `${haloCount} (${haloN} × ${HALO_SEGMENTS})`;
+    document.getElementById("halo-incident").textContent = formatSci(budget.incidentW, "W");
+    document.getElementById("halo-incident-pct").textContent = formatFracPct(budget.incidentW / L_SUN);
+    document.getElementById("halo-electric").textContent = formatSci(budget.electricW, "W");
+    document.getElementById("halo-electric-pct").textContent = formatFracPct(budget.electricW / L_SUN);
+    document.getElementById("halo-energy").textContent = formatSci(budget.energyWhYear, "Wh/yr");
+    document.getElementById("halo-cost").textContent = formatUsd(budget.totalUsd);
+    const earthUseWh = EARTH_ENERGY.useTWh * 1e12;
+    document.getElementById("halo-vs-earth").textContent = formatVsEarth(budget.energyWhYear, earthUseWh);
+    const laserStats = document.getElementById("halo-laser-stats");
+    laserStats.hidden = !haloLasers;
+    if (!haloLasers || !arrayS.haloXfer) return;
+    const xfer = arrayS.haloXfer;
+    document.getElementById("halo-laser").textContent = formatSci(xfer.laserW, "W");
+    document.getElementById("halo-moon").textContent = formatSci(xfer.receivedW, "W");
+    document.getElementById("halo-laser-note").textContent = `${xfer.okN} / ${xfer.n} routed`;
   }
 
   function updateLagrangeZones(t) {
@@ -1811,7 +1934,7 @@ async function main() {
       document.getElementById(`abs-${i}`).textContent = formatSci(absorbedW, "W");
       document.getElementById(`pct-${i}`).textContent = formatFracPct(absorbedW / L_SUN);
     }
-    intercepted += arrayPowerTotal + dysonIncidentW;
+    intercepted += arrayPowerTotal + dysonIncidentW + haloIncidentW;
     const escaped = Math.max(0, L_SUN - intercepted);
     document.getElementById("e-esc").textContent = formatSci(escaped, "W");
     document.getElementById("e-esc-pct").textContent = formatFracPct(escaped / L_SUN);
@@ -1819,6 +1942,8 @@ async function main() {
     document.getElementById("e-int-pct").textContent = formatFracPct(intercepted / L_SUN);
     document.getElementById("e-dyson").textContent = formatSci(dysonIncidentW, "W");
     document.getElementById("e-dyson-pct").textContent = formatFracPct(dysonIncidentW / L_SUN);
+    document.getElementById("e-halo").textContent = formatSci(haloIncidentW, "W");
+    document.getElementById("e-halo-pct").textContent = formatFracPct(haloIncidentW / L_SUN);
   }
 
   let rayCount = 0;
@@ -1835,9 +1960,10 @@ async function main() {
     collectEnabledArrays(simTime);
     const origin = cameraTarget();
     updateDyson(origin);
+    updateHalo(origin);
     if (!paused) {
       moonStoredWh += moonReceivedW * (dt * speed / YEAR) * ARRAY_TECH.hoursPerYear;
-      if (enabledArrays.size || (dysonLasers && dysonCoverage > 0)) {
+      if (enabledArrays.size || (dysonLasers && dysonCoverage > 0) || (haloLasers && haloN > 0)) {
         document.getElementById("moon-stored").textContent = formatSci(moonStoredWh, "Wh");
       }
     }
@@ -1962,6 +2088,14 @@ async function main() {
       pass.setVertexBuffer(0, dysonMeshVB);
       pass.setIndexBuffer(dysonMeshIB, "uint16");
       pass.drawIndexed(dysonIndexCount);
+    }
+
+    if (haloCount > 0) {
+      pass.setPipeline(arrayPipeline);
+      pass.setBindGroup(0, haloBindGroup);
+      pass.setVertexBuffer(0, hwQuadMesh.vb);
+      pass.setIndexBuffer(hwQuadMesh.ib, "uint16");
+      pass.drawIndexed(hwQuadMesh.indices, haloCount, 0, 0, 0);
     }
 
     if (hwBoxCount + hwMirrorCount + hwPadCount > 0) {
