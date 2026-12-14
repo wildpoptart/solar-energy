@@ -23,10 +23,9 @@ import {
   yardsToSliderPos, sliderPosToYards, enabledMaxCircleYards,
 } from "./src/scenarios.js";
 import { L_COLORS, MAX_ZONE_FILL, MAX_ZONE_LINE, appendLagrangeZones } from "./src/zones.js";
-import {
-  SPHERE_SHADER, RING_SHADER, ARRAY_SHADER, DYSON_SHADER, HW_SHADER, LINE_SHADER, STAR_SHADER, RAY_SHADER,
-} from "./src/shaders.js";
 import { bindCollapse, bindTabs, showPanelTab, setCollapsed } from "./src/ui-panels.js";
+import { createWebGpuEngine } from "./src/webgpu-engine.js";
+import { createWebGlEngine } from "./src/webgl-engine.js";
 import {
   MAX_ARRAYS, MAX_HW, MAX_BEAM_SEGS, bodyAngle, applyArraySizeBounds,
   collectEnabledArrays as updateEnabledArrays,
@@ -305,25 +304,6 @@ function firstHit(rd, centers, radii, count, maxT) {
 }
 
 async function main() {
-  if (!navigator.gpu) {
-    fail("WebGPU is not available in this browser. Try Chrome or Edge on localhost.");
-    return;
-  }
-
-  const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
-  if (!adapter) {
-    fail("No WebGPU adapter found.");
-    return;
-  }
-  const device = await adapter.requestDevice();
-  const context = canvas.getContext("webgpu");
-  const format = navigator.gpu.getPreferredCanvasFormat();
-  const sampleCount = 4;
-
-  device.lost.then((info) => {
-    fail(`WebGPU device lost: ${info.message}`);
-  });
-
   let az = 0.55;
   let el = 0.42;
   let dist = 48;
@@ -719,106 +699,51 @@ async function main() {
   });
   const moonOrbitData = new Float32Array(FLOATS_PER_ORBIT);
 
-  const sphereVB = device.createBuffer({
-    size: sphere.vertices.byteLength,
-    usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-  });
-  device.queue.writeBuffer(sphereVB, 0, sphere.vertices);
-  const sphereIB = device.createBuffer({
-    size: sphere.indices.byteLength,
-    usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST,
-  });
-  device.queue.writeBuffer(sphereIB, 0, sphere.indices);
+  const gpuAssets = {
+    sphere, rock, ring, arrayDisc, arrayTadpole,
+    hwBox, hwQuad, hwDisc, orbit, stars,
+    helioOrbitData, beltScales, maxVisRays: MAX_VIS_RAYS,
+  };
 
-  const rockVB = device.createBuffer({
-    size: rock.vertices.byteLength,
-    usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-  });
-  device.queue.writeBuffer(rockVB, 0, rock.vertices);
-  const rockIB = device.createBuffer({
-    size: rock.indices.byteLength,
-    usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST,
-  });
-  device.queue.writeBuffer(rockIB, 0, rock.indices);
+  let engine = null;
+  try {
+    engine = await createWebGpuEngine(canvas, gpuAssets, (info) => {
+      fail(`WebGPU device lost: ${info.message}`);
+    });
+  } catch (err) {
+    fail(`WebGPU init failed: ${err.message || err}`);
+    return;
+  }
+  if (!engine) {
+    try {
+      engine = createWebGlEngine(canvas, gpuAssets);
+    } catch (err) {
+      fail(`WebGL2 init failed: ${err.message || err}`);
+      return;
+    }
+  }
+  if (!engine) {
+    fail("Neither WebGPU nor WebGL2 is available in this browser.");
+    return;
+  }
 
-  const ringVB = device.createBuffer({
-    size: ring.vertices.byteLength,
-    usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-  });
-  device.queue.writeBuffer(ringVB, 0, ring.vertices);
-  const ringIB = device.createBuffer({
-    size: ring.indices.byteLength,
-    usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST,
-  });
-  device.queue.writeBuffer(ringIB, 0, ring.indices);
-
-  const arrayDiscVB = device.createBuffer({
-    size: arrayDisc.vertices.byteLength,
-    usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-  });
-  device.queue.writeBuffer(arrayDiscVB, 0, arrayDisc.vertices);
-  const arrayDiscIB = device.createBuffer({
-    size: arrayDisc.indices.byteLength,
-    usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST,
-  });
-  device.queue.writeBuffer(arrayDiscIB, 0, arrayDisc.indices);
-  const arrayTadpoleVB = device.createBuffer({
-    size: arrayTadpole.vertices.byteLength,
-    usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-  });
-  device.queue.writeBuffer(arrayTadpoleVB, 0, arrayTadpole.vertices);
-  const arrayTadpoleIB = device.createBuffer({
-    size: arrayTadpole.indices.byteLength,
-    usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST,
-  });
-  device.queue.writeBuffer(arrayTadpoleIB, 0, arrayTadpole.indices);
+  const {
+    device,
+    dysonMeshVB, dysonMeshIB,
+    orbitScaleVB, orbitScaleData,
+    helioOrbitVB, moonOrbitVB,
+    cameraBuffer, bodyBuffer, asteroidBuffer,
+    arrayBuffer, haloBuffer, hwBuffer,
+    rayVB, beamVB, zoneFillVB, zoneLineVB,
+    resize, render: gpuRender,
+  } = engine;
 
   const dysonVert = new Float32Array(MAX_DYSON_VERTS * DYSON_VERT_FLOATS);
   const dysonIdx = new Uint16Array(MAX_DYSON_INDICES);
-  const dysonMeshVB = device.createBuffer({
-    size: dysonVert.byteLength,
-    usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-  });
-  const dysonMeshIB = device.createBuffer({
-    size: dysonIdx.byteLength,
-    usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST,
-  });
-
-  function uploadMesh(mesh) {
-    const vb = device.createBuffer({
-      size: mesh.vertices.byteLength,
-      usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-    });
-    device.queue.writeBuffer(vb, 0, mesh.vertices);
-    const ib = device.createBuffer({
-      size: mesh.indices.byteLength,
-      usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST,
-    });
-    device.queue.writeBuffer(ib, 0, mesh.indices);
-    return { vb, ib, indices: mesh.indices.length };
-  }
-  const hwBoxMesh = uploadMesh(hwBox);
-  const hwQuadMesh = uploadMesh(hwQuad);
-  const hwDiscMesh = uploadMesh(hwDisc);
-
-  const orbitVB = device.createBuffer({
-    size: orbit.byteLength,
-    usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-  });
-  device.queue.writeBuffer(orbitVB, 0, orbit);
-
-  const orbitScaleData = new Float32Array(beltScales);
-  const orbitScaleVB = device.createBuffer({
-    size: orbitScaleData.byteLength,
-    usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-  });
-  device.queue.writeBuffer(orbitScaleVB, 0, orbitScaleData);
-
-  const helioOrbitVB = device.createBuffer({
-    size: helioOrbitData.byteLength,
-    usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-  });
-  device.queue.writeBuffer(helioOrbitVB, 0, helioOrbitData);
+  const rayData = new Float32Array(MAX_VIS_RAYS * 2 * 8);
+  const beamData = new Float32Array((MAX_BEAM_SEGS + MAX_DYSON_BEAM_SEGS + MAX_HALO_BEAM_SEGS) * 2 * 8);
+  const zoneFillData = new Float32Array(MAX_ZONE_FILL * 8);
+  const zoneLineData = new Float32Array(MAX_ZONE_LINE * 8);
 
   function syncVisualLayout() {
     HELIO_ORBITS.forEach((b, i) => {
@@ -834,393 +759,7 @@ async function main() {
     orbitScaleData.set(beltScales);
     device.queue.writeBuffer(orbitScaleVB, 0, orbitScaleData);
   }
-  const moonOrbitVB = device.createBuffer({
-    size: moonOrbitData.byteLength,
-    usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-  });
 
-  const starBuffer = device.createBuffer({
-    size: stars.byteLength,
-    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-  });
-  device.queue.writeBuffer(starBuffer, 0, stars);
-
-  const cameraBuffer = device.createBuffer({
-    size: 96,
-    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-  });
-  const bodyBuffer = device.createBuffer({
-    size: MAX_BODIES * BODY_FLOATS * 4,
-    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-  });
-  const asteroidBuffer = device.createBuffer({
-    size: ROCK_COUNT * BODY_FLOATS * 4,
-    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-  });
-  const arrayBuffer = device.createBuffer({
-    size: MAX_ARRAYS * BODY_FLOATS * 4,
-    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-  });
-  const haloBuffer = device.createBuffer({
-    size: MAX_HALO * BODY_FLOATS * 4,
-    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-  });
-  const hwBuffer = device.createBuffer({
-    size: MAX_HW * BODY_FLOATS * 4,
-    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-  });
-  const rayFloats = MAX_VIS_RAYS * 2 * 8;
-  const rayData = new Float32Array(rayFloats);
-  const rayVB = device.createBuffer({
-    size: rayData.byteLength,
-    usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-  });
-  const beamData = new Float32Array((MAX_BEAM_SEGS + MAX_DYSON_BEAM_SEGS + MAX_HALO_BEAM_SEGS) * 2 * 8);
-  const beamVB = device.createBuffer({
-    size: beamData.byteLength,
-    usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-  });
-  const zoneFillData = new Float32Array(MAX_ZONE_FILL * 8);
-  const zoneLineData = new Float32Array(MAX_ZONE_LINE * 8);
-  const zoneFillVB = device.createBuffer({
-    size: zoneFillData.byteLength,
-    usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-  });
-  const zoneLineVB = device.createBuffer({
-    size: zoneLineData.byteLength,
-    usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-  });
-
-  const meshLayout = {
-    arrayStride: 24,
-    attributes: [
-      { shaderLocation: 0, offset: 0, format: "float32x3" },
-      { shaderLocation: 1, offset: 12, format: "float32x3" },
-    ],
-  };
-  const dysonMeshLayout = {
-    arrayStride: 36,
-    attributes: [
-      { shaderLocation: 0, offset: 0, format: "float32x3" },
-      { shaderLocation: 1, offset: 12, format: "float32x3" },
-      { shaderLocation: 2, offset: 24, format: "float32x2" },
-      { shaderLocation: 3, offset: 32, format: "float32" },
-    ],
-  };
-
-  const bindGroupLayout = device.createBindGroupLayout({
-    entries: [
-      { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } },
-      { binding: 1, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: "read-only-storage" } },
-    ],
-  });
-  const cameraOnlyLayout = device.createBindGroupLayout({
-    entries: [
-      { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } },
-    ],
-  });
-
-  const bodyBindGroup = device.createBindGroup({
-    layout: bindGroupLayout,
-    entries: [
-      { binding: 0, resource: { buffer: cameraBuffer } },
-      { binding: 1, resource: { buffer: bodyBuffer } },
-    ],
-  });
-  const asteroidBindGroup = device.createBindGroup({
-    layout: bindGroupLayout,
-    entries: [
-      { binding: 0, resource: { buffer: cameraBuffer } },
-      { binding: 1, resource: { buffer: asteroidBuffer } },
-    ],
-  });
-  const arrayBindGroup = device.createBindGroup({
-    layout: bindGroupLayout,
-    entries: [
-      { binding: 0, resource: { buffer: cameraBuffer } },
-      { binding: 1, resource: { buffer: arrayBuffer } },
-    ],
-  });
-  const haloBindGroup = device.createBindGroup({
-    layout: bindGroupLayout,
-    entries: [
-      { binding: 0, resource: { buffer: cameraBuffer } },
-      { binding: 1, resource: { buffer: haloBuffer } },
-    ],
-  });
-  const hwBindGroup = device.createBindGroup({
-    layout: bindGroupLayout,
-    entries: [
-      { binding: 0, resource: { buffer: cameraBuffer } },
-      { binding: 1, resource: { buffer: hwBuffer } },
-    ],
-  });
-  const starBindGroup = device.createBindGroup({
-    layout: bindGroupLayout,
-    entries: [
-      { binding: 0, resource: { buffer: cameraBuffer } },
-      { binding: 1, resource: { buffer: starBuffer } },
-    ],
-  });
-  const lineBindGroup = device.createBindGroup({
-    layout: cameraOnlyLayout,
-    entries: [{ binding: 0, resource: { buffer: cameraBuffer } }],
-  });
-
-  const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayout] });
-  const linePipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [cameraOnlyLayout] });
-
-  const spherePipeline = device.createRenderPipeline({
-    layout: pipelineLayout,
-    vertex: {
-      module: device.createShaderModule({ code: SPHERE_SHADER }),
-      entryPoint: "vs",
-      buffers: [meshLayout],
-    },
-    fragment: {
-      module: device.createShaderModule({ code: SPHERE_SHADER }),
-      entryPoint: "fs",
-      targets: [{ format }],
-    },
-    primitive: { topology: "triangle-list", cullMode: "back" },
-    depthStencil: { format: "depth24plus", depthWriteEnabled: true, depthCompare: "less" },
-    multisample: { count: sampleCount },
-  });
-
-  const ringPipeline = device.createRenderPipeline({
-    layout: pipelineLayout,
-    vertex: {
-      module: device.createShaderModule({ code: RING_SHADER }),
-      entryPoint: "vs",
-      buffers: [meshLayout],
-    },
-    fragment: {
-      module: device.createShaderModule({ code: RING_SHADER }),
-      entryPoint: "fs",
-      targets: [{
-        format,
-        blend: {
-          color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha", operation: "add" },
-          alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" },
-        },
-      }],
-    },
-    primitive: { topology: "triangle-list", cullMode: "none" },
-    depthStencil: { format: "depth24plus", depthWriteEnabled: false, depthCompare: "less" },
-    multisample: { count: sampleCount },
-  });
-
-  const arrayPipeline = device.createRenderPipeline({
-    layout: pipelineLayout,
-    vertex: {
-      module: device.createShaderModule({ code: ARRAY_SHADER }),
-      entryPoint: "vs",
-      buffers: [meshLayout],
-    },
-    fragment: {
-      module: device.createShaderModule({ code: ARRAY_SHADER }),
-      entryPoint: "fs",
-      targets: [{
-        format,
-        blend: {
-          color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha", operation: "add" },
-          alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" },
-        },
-      }],
-    },
-    primitive: { topology: "triangle-list", cullMode: "none" },
-    depthStencil: { format: "depth24plus", depthWriteEnabled: true, depthCompare: "less" },
-    multisample: { count: sampleCount },
-  });
-
-  const dysonPipeline = device.createRenderPipeline({
-    layout: linePipelineLayout,
-    vertex: {
-      module: device.createShaderModule({ code: DYSON_SHADER }),
-      entryPoint: "vs",
-      buffers: [dysonMeshLayout],
-    },
-    fragment: {
-      module: device.createShaderModule({ code: DYSON_SHADER }),
-      entryPoint: "fs",
-      targets: [{
-        format,
-        blend: {
-          color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha", operation: "add" },
-          alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" },
-        },
-      }],
-    },
-    primitive: { topology: "triangle-list", cullMode: "none" },
-    depthStencil: { format: "depth24plus", depthWriteEnabled: true, depthCompare: "less" },
-    multisample: { count: sampleCount },
-  });
-
-  const hwPipeline = device.createRenderPipeline({
-    layout: pipelineLayout,
-    vertex: {
-      module: device.createShaderModule({ code: HW_SHADER }),
-      entryPoint: "vs",
-      buffers: [meshLayout],
-    },
-    fragment: {
-      module: device.createShaderModule({ code: HW_SHADER }),
-      entryPoint: "fs",
-      targets: [{ format }],
-    },
-    primitive: { topology: "triangle-list", cullMode: "none" },
-    depthStencil: { format: "depth24plus", depthWriteEnabled: true, depthCompare: "less" },
-    multisample: { count: sampleCount },
-  });
-
-  const linePipeline = device.createRenderPipeline({
-    layout: linePipelineLayout,
-    vertex: {
-      module: device.createShaderModule({ code: LINE_SHADER }),
-      entryPoint: "vs",
-      buffers: [
-        { arrayStride: 12, stepMode: "vertex", attributes: [{ shaderLocation: 0, offset: 0, format: "float32x3" }] },
-        { arrayStride: 4, stepMode: "instance", attributes: [{ shaderLocation: 1, offset: 0, format: "float32" }] },
-      ],
-    },
-    fragment: {
-      module: device.createShaderModule({ code: LINE_SHADER }),
-      entryPoint: "fs",
-      targets: [{
-        format,
-        blend: {
-          color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha", operation: "add" },
-          alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" },
-        },
-      }],
-    },
-    primitive: { topology: "line-strip" },
-    depthStencil: { format: "depth24plus", depthWriteEnabled: false, depthCompare: "less" },
-    multisample: { count: sampleCount },
-  });
-
-  const starPipeline = device.createRenderPipeline({
-    layout: pipelineLayout,
-    vertex: {
-      module: device.createShaderModule({ code: STAR_SHADER }),
-      entryPoint: "vs",
-    },
-    fragment: {
-      module: device.createShaderModule({ code: STAR_SHADER }),
-      entryPoint: "fs",
-      targets: [{ format }],
-    },
-    primitive: { topology: "triangle-list" },
-    depthStencil: { format: "depth24plus", depthWriteEnabled: false, depthCompare: "less" },
-    multisample: { count: sampleCount },
-  });
-
-  const rayPipeline = device.createRenderPipeline({
-    layout: linePipelineLayout,
-    vertex: {
-      module: device.createShaderModule({ code: RAY_SHADER }),
-      entryPoint: "vs",
-      buffers: [{
-        arrayStride: 32,
-        attributes: [
-          { shaderLocation: 0, offset: 0, format: "float32x3" },
-          { shaderLocation: 1, offset: 16, format: "float32x4" },
-        ],
-      }],
-    },
-    fragment: {
-      module: device.createShaderModule({ code: RAY_SHADER }),
-      entryPoint: "fs",
-      targets: [{
-        format,
-        blend: {
-          color: { srcFactor: "src-alpha", dstFactor: "one", operation: "add" },
-          alpha: { srcFactor: "one", dstFactor: "one", operation: "add" },
-        },
-      }],
-    },
-    primitive: { topology: "line-list" },
-    depthStencil: { format: "depth24plus", depthWriteEnabled: false, depthCompare: "less" },
-    multisample: { count: sampleCount },
-  });
-
-  const colorLineBuffers = [{
-    arrayStride: 32,
-    attributes: [
-      { shaderLocation: 0, offset: 0, format: "float32x3" },
-      { shaderLocation: 1, offset: 16, format: "float32x4" },
-    ],
-  }];
-  const overlayBlend = {
-    color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha", operation: "add" },
-    alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" },
-  };
-  const overlayDepth = { format: "depth24plus", depthWriteEnabled: false, depthCompare: "always" };
-
-  const zonePipeline = device.createRenderPipeline({
-    layout: linePipelineLayout,
-    vertex: {
-      module: device.createShaderModule({ code: RAY_SHADER }),
-      entryPoint: "vs",
-      buffers: colorLineBuffers,
-    },
-    fragment: {
-      module: device.createShaderModule({ code: RAY_SHADER }),
-      entryPoint: "fs",
-      targets: [{ format, blend: overlayBlend }],
-    },
-    primitive: { topology: "triangle-list", cullMode: "none" },
-    depthStencil: overlayDepth,
-    multisample: { count: sampleCount },
-  });
-
-  const overlayLinePipeline = device.createRenderPipeline({
-    layout: linePipelineLayout,
-    vertex: {
-      module: device.createShaderModule({ code: RAY_SHADER }),
-      entryPoint: "vs",
-      buffers: colorLineBuffers,
-    },
-    fragment: {
-      module: device.createShaderModule({ code: RAY_SHADER }),
-      entryPoint: "fs",
-      targets: [{ format, blend: overlayBlend }],
-    },
-    primitive: { topology: "line-list" },
-    depthStencil: overlayDepth,
-    multisample: { count: sampleCount },
-  });
-
-  let colorTarget;
-  let depthTarget;
-  let pixelW = 0;
-  let pixelH = 0;
-
-  function resize() {
-    const dpr = Math.min(devicePixelRatio, 2);
-    const w = Math.max(1, Math.floor(canvas.clientWidth * dpr));
-    const h = Math.max(1, Math.floor(canvas.clientHeight * dpr));
-    if (w === pixelW && h === pixelH) return;
-    pixelW = w;
-    pixelH = h;
-    canvas.width = w;
-    canvas.height = h;
-    context.configure({ device, format, alphaMode: "opaque" });
-    colorTarget?.destroy();
-    depthTarget?.destroy();
-    colorTarget = device.createTexture({
-      size: [w, h],
-      sampleCount,
-      format,
-      usage: GPUTextureUsage.RENDER_ATTACHMENT,
-    });
-    depthTarget = device.createTexture({
-      size: [w, h],
-      sampleCount,
-      format: "depth24plus",
-      usage: GPUTextureUsage.RENDER_ATTACHMENT,
-    });
-  }
 
   const bodyData = new Float32Array(MAX_BODIES * BODY_FLOATS);
   const asteroidData = new Float32Array(ROCK_COUNT * BODY_FLOATS);
@@ -1366,7 +905,7 @@ async function main() {
     const off = cameraEyeOffset(origin);
     const view = mat4LookAt(off, [0, 0, 0], [0, 1, 0]);
     const { near, far } = cameraNearFar();
-    const aspect = pixelH > 0 ? pixelW / pixelH : 1;
+    const aspect = engine.pixelH > 0 ? engine.pixelW / engine.pixelH : 1;
     return {
       viewProj: mat4Multiply(mat4Perspective(Math.PI / 4, aspect, near, far), view),
       eye: [origin[0] + off[0], origin[1] + off[1], origin[2] + off[2]],
@@ -1442,13 +981,13 @@ async function main() {
   }
 
   function lagrangeHitAt(clientX, clientY) {
-    if (!lagrangeHits.length || !pixelW || !pixelH) return null;
+    if (!lagrangeHits.length || !engine.pixelW || !engine.pixelH) return null;
     const rect = canvas.getBoundingClientRect();
-    const x = (clientX - rect.left) * (pixelW / rect.width);
-    const y = (clientY - rect.top) * (pixelH / rect.height);
+    const x = (clientX - rect.left) * (engine.pixelW / rect.width);
+    const y = (clientY - rect.top) * (engine.pixelH / rect.height);
     const origin = cameraTarget();
     const vp = viewProjForPick();
-    const scale = pixelH / (2 * Math.tan(Math.PI / 8));
+    const scale = engine.pixelH / (2 * Math.tan(Math.PI / 8));
     let best = null;
     let bestD = Infinity;
     for (const hit of lagrangeHits) {
@@ -1458,10 +997,10 @@ async function main() {
         hit.pos[2] - origin[2],
       ]);
       if (!ndc || ndc[2] < -1 || ndc[2] > 1) continue;
-      const sx = (ndc[0] * 0.5 + 0.5) * pixelW;
-      const sy = (-ndc[1] * 0.5 + 0.5) * pixelH;
+      const sx = (ndc[0] * 0.5 + 0.5) * engine.pixelW;
+      const sy = (-ndc[1] * 0.5 + 0.5) * engine.pixelH;
       const d = Math.hypot(sx - x, sy - y);
-      const px = Math.max(14 * (pixelW / rect.width), (hit.radius / dist) * scale * 1.15);
+      const px = Math.max(14 * (engine.pixelW / rect.width), (hit.radius / dist) * scale * 1.15);
       if (d < px && d < bestD) {
         best = hit;
         bestD = d;
@@ -1989,144 +1528,26 @@ async function main() {
     cam[22] = origin[2];
     device.queue.writeBuffer(cameraBuffer, 0, cam);
 
-    const encoder = device.createCommandEncoder();
-    const pass = encoder.beginRenderPass({
-      colorAttachments: [{
-        view: colorTarget.createView(),
-        resolveTarget: context.getCurrentTexture().createView(),
-        clearValue: { r: 0.01, g: 0.012, b: 0.02, a: 1 },
-        loadOp: "clear",
-        storeOp: "discard",
-      }],
-      depthStencilAttachment: {
-        view: depthTarget.createView(),
-        depthClearValue: 1,
-        depthLoadOp: "clear",
-        depthStoreOp: "discard",
-      },
+    gpuRender({
+      showStars,
+      showRays,
+      showBelts,
+      rayCount,
+      helioOrbitVerts: HELIO_ORBITS.length * ORBIT_SEGS * 2,
+      moonOrbitVerts: ORBIT_SEGS * 2,
+      bodyCount: BODIES.length,
+      rockCount: ROCK_COUNT,
+      zoneFillCount,
+      zoneLineCount,
+      arrayDiscCount,
+      arrayTadCount,
+      dysonIndexCount,
+      haloCount,
+      hwBoxCount,
+      hwMirrorCount,
+      hwPadCount,
+      beamCount,
     });
-
-    if (showStars) {
-      pass.setPipeline(starPipeline);
-      pass.setBindGroup(0, starBindGroup);
-      pass.draw(1800 * 6);
-    }
-
-    if (showRays && rayCount > 0) {
-      pass.setPipeline(rayPipeline);
-      pass.setBindGroup(0, lineBindGroup);
-      pass.setVertexBuffer(0, rayVB);
-      pass.draw(rayCount * 2);
-    }
-
-    if (showBelts) {
-      pass.setPipeline(linePipeline);
-      pass.setBindGroup(0, lineBindGroup);
-      pass.setVertexBuffer(0, orbitVB);
-      pass.setVertexBuffer(1, orbitScaleVB);
-      pass.draw(orbit.length / 3, beltScales.length);
-    }
-
-    pass.setPipeline(rayPipeline);
-    pass.setBindGroup(0, lineBindGroup);
-    pass.setVertexBuffer(0, helioOrbitVB);
-    pass.draw(HELIO_ORBITS.length * ORBIT_SEGS * 2);
-    pass.setVertexBuffer(0, moonOrbitVB);
-    pass.draw(ORBIT_SEGS * 2);
-
-    pass.setPipeline(spherePipeline);
-    pass.setBindGroup(0, bodyBindGroup);
-    pass.setVertexBuffer(0, sphereVB);
-    pass.setIndexBuffer(sphereIB, "uint16");
-    pass.drawIndexed(sphere.indices.length, BODIES.length);
-
-    if (showBelts) {
-      pass.setPipeline(spherePipeline);
-      pass.setBindGroup(0, asteroidBindGroup);
-      pass.setVertexBuffer(0, rockVB);
-      pass.setIndexBuffer(rockIB, "uint16");
-      pass.drawIndexed(rock.indices.length, ROCK_COUNT);
-    }
-
-    pass.setPipeline(ringPipeline);
-    pass.setBindGroup(0, bodyBindGroup);
-    pass.setVertexBuffer(0, ringVB);
-    pass.setIndexBuffer(ringIB, "uint16");
-    pass.drawIndexed(ring.indices.length);
-
-    if (zoneFillCount > 0) {
-      pass.setPipeline(zonePipeline);
-      pass.setBindGroup(0, lineBindGroup);
-      pass.setVertexBuffer(0, zoneFillVB);
-      pass.draw(zoneFillCount);
-    }
-    if (zoneLineCount > 0) {
-      pass.setPipeline(overlayLinePipeline);
-      pass.setBindGroup(0, lineBindGroup);
-      pass.setVertexBuffer(0, zoneLineVB);
-      pass.draw(zoneLineCount);
-    }
-
-    if (arrayDiscCount + arrayTadCount > 0) {
-      pass.setPipeline(arrayPipeline);
-      pass.setBindGroup(0, arrayBindGroup);
-      if (arrayDiscCount > 0) {
-        pass.setVertexBuffer(0, arrayDiscVB);
-        pass.setIndexBuffer(arrayDiscIB, "uint16");
-        pass.drawIndexed(arrayDisc.indices.length, arrayDiscCount, 0, 0, 0);
-      }
-      if (arrayTadCount > 0) {
-        pass.setVertexBuffer(0, arrayTadpoleVB);
-        pass.setIndexBuffer(arrayTadpoleIB, "uint16");
-        pass.drawIndexed(arrayTadpole.indices.length, arrayTadCount, 0, 0, arrayDiscCount);
-      }
-    }
-
-    if (dysonIndexCount > 0) {
-      pass.setPipeline(dysonPipeline);
-      pass.setBindGroup(0, lineBindGroup);
-      pass.setVertexBuffer(0, dysonMeshVB);
-      pass.setIndexBuffer(dysonMeshIB, "uint16");
-      pass.drawIndexed(dysonIndexCount);
-    }
-
-    if (haloCount > 0) {
-      pass.setPipeline(arrayPipeline);
-      pass.setBindGroup(0, haloBindGroup);
-      pass.setVertexBuffer(0, hwQuadMesh.vb);
-      pass.setIndexBuffer(hwQuadMesh.ib, "uint16");
-      pass.drawIndexed(hwQuadMesh.indices, haloCount, 0, 0, 0);
-    }
-
-    if (hwBoxCount + hwMirrorCount + hwPadCount > 0) {
-      pass.setPipeline(hwPipeline);
-      pass.setBindGroup(0, hwBindGroup);
-      if (hwBoxCount > 0) {
-        pass.setVertexBuffer(0, hwBoxMesh.vb);
-        pass.setIndexBuffer(hwBoxMesh.ib, "uint16");
-        pass.drawIndexed(hwBoxMesh.indices, hwBoxCount, 0, 0, 0);
-      }
-      if (hwMirrorCount > 0) {
-        pass.setVertexBuffer(0, hwDiscMesh.vb);
-        pass.setIndexBuffer(hwDiscMesh.ib, "uint16");
-        pass.drawIndexed(hwDiscMesh.indices, hwMirrorCount, 0, 0, hwBoxCount);
-      }
-      if (hwPadCount > 0) {
-        pass.setVertexBuffer(0, hwQuadMesh.vb);
-        pass.setIndexBuffer(hwQuadMesh.ib, "uint16");
-        pass.drawIndexed(hwQuadMesh.indices, hwPadCount, 0, 0, hwBoxCount + hwMirrorCount);
-      }
-    }
-
-    if (beamCount > 0) {
-      pass.setPipeline(rayPipeline);
-      pass.setBindGroup(0, lineBindGroup);
-      pass.setVertexBuffer(0, beamVB);
-      pass.draw(beamCount * 2);
-    }
-
-    pass.end();
-    device.queue.submit([encoder.finish()]);
     requestAnimationFrame(frame);
   }
 

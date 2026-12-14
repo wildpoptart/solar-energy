@@ -1,6 +1,6 @@
 # Solar System Energy
 
-A browser WebGPU simulation of the solar system: orbits, sunlight interception, Lagrange-point collectors, and laser transfer to the lunar far side.
+A browser simulation of the solar system (WebGPU preferred, WebGL2 fallback): orbits, sunlight interception, Lagrange-point collectors, and laser transfer to the lunar far side.
 
 ![Solar System Energy](webview.png)
 
@@ -8,8 +8,8 @@ The view is compressed by default so the whole system fits on screen. **Real siz
 
 ## Requirements
 
-- A WebGPU browser (Chrome or Edge). Firefox needs WebGPU enabled.
-- Serve over `http://127.0.0.1` (or HTTPS). Opening `index.html` as a file usually fails because `navigator.gpu` is blocked.
+- A modern browser with **WebGPU** (preferred) or **WebGL2** (fallback). Chrome and Edge have WebGPU; Safari and Firefox usually run on WebGL2 unless WebGPU is enabled.
+- Serve over `http://127.0.0.1` (or HTTPS). Opening `index.html` as a file can block WebGPU; WebGL2 may still work.
 
 ## Run
 
@@ -115,7 +115,10 @@ Conversion: DC→laser 55%, each mirror 98%, receiver 50%.
 
 ```
 index.html          UI, HUD, panels, welcome dialog
-main.js             WebGPU session, energy sample, HUD
+main.js             App session, energy sample, HUD (WebGPU or WebGL2)
+src/webgpu-engine.js WebGPU renderer (preferred)
+src/webgl-engine.js  WebGL2 renderer (fallback)
+src/shaders-gl.js    GLSL ES 3.00 shaders for WebGL2
 src/math.js         mat4, RNG, rays, boom frames
 src/format.js       Scientific notation, yards, TWh, USD
 src/geometry.js     Mesh builders
